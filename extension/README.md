@@ -13,8 +13,9 @@ Mastermind is a small Windows app beside VS Code; this extension starts it and c
 It comes in four tiers — take only the ones you want.
 
 1. **Zero setup.** Install and start Mastermind. The status-bar badge counts the sessions that need you across every
-   window, hover for which; the panel lists every session as a card, and a click on a card switches that window's
-   Claude sidebar to its session.
+   window, hover for which; the panel lists every session as a card, and a click on a card switches that window to
+   its session — in the Claude sidebar when Claude Code's **Preferred Location** setting is `sidebar`, else in an
+   editor tab, its default.
 
    ![The status-bar badge and its tooltip](media/screens/badge.png)
 
