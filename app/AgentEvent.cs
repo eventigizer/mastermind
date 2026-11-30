@@ -554,14 +554,23 @@ public sealed class AgentEvent : INotifyPropertyChanged
                 break;
             case RawKind.Stop:
                 message = HookText.MdToText(p.LastAssistantMessage);
-                var waiting = HookText.WaitingOn(p.BackgroundTasks, p.SessionCrons, DateTime.Now);
-                if (waiting.Length > 0)
+                if (name == "StopFailure")
                 {
-                    // Background work will wake the agent — the quiet WAITING card, recorded under its own name so a
-                    // rescan restores WAITING rather than FINISHED.
-                    kind = RawKind.StopWaiting;
-                    name = "StopWaiting";
-                    message = "waiting on: " + waiting + (message.Length > 0 ? "\n\n" + message : "");
+                    // No Stop fires on a turn an API error ended: the card reads FINISHED, the error first.
+                    message = "failed: " + (p.Error.Length > 0 ? p.Error : "an API error")
+                            + (message.Length > 0 ? "\n\n" + message : p.ErrorDetails.Length > 0 ? "\n\n" + p.ErrorDetails : "");
+                }
+                else
+                {
+                    var waiting = HookText.WaitingOn(p.BackgroundTasks, p.SessionCrons, DateTime.Now);
+                    if (waiting.Length > 0)
+                    {
+                        // Background work will wake the agent — the quiet WAITING card, recorded under its own name so a
+                        // rescan restores WAITING rather than FINISHED.
+                        kind = RawKind.StopWaiting;
+                        name = "StopWaiting";
+                        message = "waiting on: " + waiting + (message.Length > 0 ? "\n\n" + message : "");
+                    }
                 }
                 break;
             case RawKind.UserPromptSubmit:
@@ -686,6 +695,7 @@ public sealed class AgentEvent : INotifyPropertyChanged
         "PermissionRequest" => RawKind.PermissionRequest,
         "Notification"      => RawKind.Notification,
         "Stop"              => RawKind.Stop,
+        "StopFailure"       => RawKind.Stop,
         "StopWaiting"       => RawKind.StopWaiting,
         "SessionStart"      => RawKind.SessionStart,
         "SessionEnd"        => RawKind.SessionEnd,

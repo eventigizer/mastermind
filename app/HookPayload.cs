@@ -22,6 +22,9 @@ internal sealed class HookPayload
     public string Message { get; private set; } = "";
     public string NotificationType { get; private set; } = "";
     public string LastAssistantMessage { get; private set; } = "";
+    /// <summary>StopFailure's error type (<c>rate_limit</c>, <c>invalid_request</c>, <c>unknown</c>, …) and its details.</summary>
+    public string Error { get; private set; } = "";
+    public string ErrorDetails { get; private set; } = "";
     /// <summary>Null when the payload carries no list — an engine before v2.1.145.</summary>
     public List<HookTask> BackgroundTasks { get; private set; }
     /// <summary>Each session cron's <c>schedule</c>, the cron expression it fires on; null as above.</summary>
@@ -64,6 +67,8 @@ internal sealed class HookPayload
                     case "message":                p.Message = Str(ref r); break;
                     case "notification_type":      p.NotificationType = Str(ref r); break;
                     case "last_assistant_message": p.LastAssistantMessage = Str(ref r); break;
+                    case "error":                  p.Error = Str(ref r); break;
+                    case "error_details":          p.ErrorDetails = Str(ref r); break;
                     case "background_tasks":
                         p.BackgroundTasks = ReadObjects(ref r, TaskKeys).ConvertAll(
                             t => new HookTask(Get(t, "type"), Get(t, "description"), Get(t, "command")));

@@ -89,8 +89,8 @@ internal static class HookDrift
     }
 
     private static readonly List<string> DefaultEvents = new()
-    { "PermissionRequest", "Notification", "Stop", "SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse",
-      "PostToolUse", "PostModelSwitch" };
+    { "PermissionRequest", "Notification", "Stop", "StopFailure", "SessionStart", "SessionEnd", "UserPromptSubmit",
+      "PreToolUse", "PostToolUse", "PostModelSwitch" };
 
     /// <summary>The events Mastermind's entries carry: the manifest's mastermindEvents, else the built-in set.</summary>
     internal static List<string> Events(ProjectsManifest manifest) =>
