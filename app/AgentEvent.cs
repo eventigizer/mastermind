@@ -557,8 +557,7 @@ public sealed class AgentEvent : INotifyPropertyChanged
                 if (name == "StopFailure")
                 {
                     // No Stop fires on a turn an API error ended: the card reads FINISHED, the error first.
-                    message = "failed: " + (p.Error.Length > 0 ? p.Error : "an API error")
-                            + (message.Length > 0 ? "\n\n" + message : p.ErrorDetails.Length > 0 ? "\n\n" + p.ErrorDetails : "");
+                    message = FailedText(p.Error, message.Length > 0 ? message : p.ErrorDetails);
                 }
                 else
                 {
@@ -627,6 +626,10 @@ public sealed class AgentEvent : INotifyPropertyChanged
         return e;
     }
 
+    /// <summary>A turn an API error ended, as its card reads: <c>failed: &lt;error&gt;</c>, then what the turn left.</summary>
+    private static string FailedText(string error, string text) =>
+        "failed: " + (error.Length > 0 ? error : "an API error") + (text.Length > 0 ? "\n\n" + text : "");
+
     /// <summary>
     /// A scan row whose status is restored from the session's last known situation (a remembered hook
     /// event, or a transcript that ended its turn) instead of a neutral OPEN. Otherwise like Baseline.
@@ -638,7 +641,8 @@ public sealed class AgentEvent : INotifyPropertyChanged
     {
         var project = Paths.Leaf(cwd);
         var kind = KindOf(eventName);
-        var (status, detail) = Resolve(kind, "", kind == RawKind.Stop ? lastReply : "");
+        var reply = eventName == "StopFailure" ? FailedText("", lastReply) : lastReply;
+        var (status, detail) = Resolve(kind, "", kind == RawKind.Stop ? reply : "");
         var e = new AgentEvent
         {
             SessionId    = sessionId,
