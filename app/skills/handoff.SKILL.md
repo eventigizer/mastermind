@@ -1,6 +1,6 @@
 ---
 name: mastermind-handoff
-description: Write a handoff to another project — a task, question or finding for that project's agent — and send it through Mastermind's relay.
+description: Write a handoff to another project — a task, question or finding for that project's agent — and send it through Mastermind's relay. Run it only when the user asks for a handoff, never on your own initiative.
 ---
 
 This is Mastermind's handoff writer, for {{CODE}}.
