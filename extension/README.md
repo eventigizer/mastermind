@@ -5,6 +5,8 @@ one place; and dispatch handoffs from one project's agent to another's. Mastermi
 prompt, every allow and every handoff is yours to send.
 
 Mastermind is a small Windows app beside VS Code; this extension starts it and connects every VS Code window to it.
+It is built for Anthropic's Claude Code extension: its switch, send and allow / deny act in that extension's panel,
+not in VS Code's own Agents window.
 
 ![The Mastermind panel: a card per Claude session, each in its state](media/screens/panel.png)
 
