@@ -91,7 +91,7 @@ internal static class HookText
         var name = toolName ?? "";
         switch (name)
         {
-            case "Bash":
+            case "Bash": case "PowerShell":
             {
                 var cmd = Collapse(In(input, "command"));   // newlines and runs collapsed, so a heredoc flows
                 return cmd.Length > 0 ? "run " + cmd : "run a command";
@@ -126,7 +126,7 @@ internal static class HookText
     {
         switch (toolName ?? "")
         {
-            case "Bash":
+            case "Bash": case "PowerShell":
             {
                 var cmd = Collapse(In(input, "command"));
                 return cmd.Length > 0 ? "running " + cmd : "running a command";
