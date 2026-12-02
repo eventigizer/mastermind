@@ -93,6 +93,7 @@ public partial class App : System.Windows.Application
         // Config's and every other early warning was held (Warnings) — replay them into the activity log now that the
         // window that toasts a Warn exists, and route each later one the same way. Queued: one can come off any thread.
         Warnings.Attach(text => Dispatcher.BeginInvoke(new Action(() => _log.Add(LogKind.Warn, text))));
+        CompactWindow.Attach(text => Dispatcher.BeginInvoke(new Action(() => _log.Add(LogKind.Info, text))));
         if (_background)
             _log.Add(LogKind.Info, "background · started with --background — the panel stays hidden until the tray's Show");
         // The activity log starts fresh each run, so the run a settings change started names it.

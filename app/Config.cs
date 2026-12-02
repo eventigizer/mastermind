@@ -127,8 +127,7 @@ internal static class Config
             // Never CLAUDE_CONFIG_DIR from this process's environment: a redeploy from an agent's shell carries the
             // session's variables and a login start does not, so the same exe would read two folders. The VS Code
             // shell sends claudeDir from the extension host's environment when it is set, and ConfigWriter writes it.
-            ClaudeDir = r.PathStr("claudeDir",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude")),
+            ClaudeDir = r.PathStr("claudeDir", ClaudePaths.DefaultHome),
             EditorUserDataDir = editor.PathStr("userDataDir",
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Code")),
             EditorProcessName = editor.Str("processName", "Code"),

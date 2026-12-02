@@ -27,7 +27,7 @@ internal static class IdeRegistry
     private static IEnumerable<string> IdeDirs => new[]
     {
         ClaudePaths.Ide,
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "ide"),
+        Path.Combine(ClaudePaths.DefaultHome, "ide"),
     }.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase);
 
     // Windows refuses a closed loopback port only after about 2 s of SYN retries, so the UI-thread poll caps the wait

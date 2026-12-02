@@ -100,7 +100,7 @@ internal static class VsCodeState
                 if (LocalPath(doc.RootElement, "folder") is { } folder) slugs.Add(Sessions.SlugForCwd(folder));
                 else if (LocalPath(doc.RootElement, "workspace") is { } ws && File.Exists(ws))
                 {
-                    using var w = JsonDocument.Parse(File.ReadAllText(ws), Jsonc);
+                    using var w = JsonDocument.Parse(File.ReadAllText(ws), Json.Jsonc);
                     if (w.RootElement.TryGetProperty("folders", out var folders) && folders.ValueKind == JsonValueKind.Array)
                         foreach (var f in folders.EnumerateArray())
                             if (Json.Str(f, "path") is { Length: > 0 } rel)
@@ -131,8 +131,6 @@ internal static class VsCodeState
     // 1, 2, 7 or 14, 14 by default, and any other value read as never.
     private const int DefaultArchiveDays = 14;
     private static readonly double[] ArchiveDayValues = { 0, 1, 2, 7, 14 };
-    // settings.json is JSON with comments and trailing commas.
-    private static readonly JsonDocumentOptions Jsonc = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
     /// <summary>claudeCode.archiveInactiveSessions off the user settings of the editor whose window runs under this
     /// extension host, read as the extension reads it — its default when unset, never (0) for a value outside its five —
@@ -144,7 +142,7 @@ internal static class VsCodeState
         {
             var text = Json.ReadShared(Platform.EditorState.UserSettings(hostPid));
             if (text == null) return DefaultArchiveDays;
-            using var doc = JsonDocument.Parse(text, Jsonc);
+            using var doc = JsonDocument.Parse(text, Json.Jsonc);
             JsonElement? value = null;
             foreach (var p in doc.RootElement.EnumerateObject())
                 if (p.Name == "claudeCode.archiveInactiveSessions") value = p.Value;   // of several, the last wins

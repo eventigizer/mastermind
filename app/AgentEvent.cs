@@ -293,6 +293,8 @@ public sealed class AgentEvent : INotifyPropertyChanged
             if (_model == value) return;
             _model = value;
             PropertyChanged?.Invoke(this, new(nameof(Model)));
+            PropertyChanged?.Invoke(this, new(nameof(ContextFraction)));
+            PropertyChanged?.Invoke(this, new(nameof(ContextBrush)));
             RefreshHeavy();
         }
     }
@@ -333,7 +335,7 @@ public sealed class AgentEvent : INotifyPropertyChanged
             ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
 
     // Context-window fill — tokens in the last assistant turn's prompt (input + cache read + cache
-    // creation). Window assumed 1M; the bar greens→ambers→reds as it fills.
+    // creation) against the window this session auto-compacts at (CompactWindow).
     // NOTIFYING for the same reason as Title — the last assistant turn's prompt size is resolved off the
     // dispatcher and filled in after the card is already on screen.
     private long _contextTokens;
@@ -347,6 +349,7 @@ public sealed class AgentEvent : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new(nameof(ContextTokens)));
             PropertyChanged?.Invoke(this, new(nameof(ContextText)));
             PropertyChanged?.Invoke(this, new(nameof(ContextVisibility)));
+            PropertyChanged?.Invoke(this, new(nameof(ContextFraction)));
             PropertyChanged?.Invoke(this, new(nameof(ContextBrush)));
         }
     }
@@ -370,8 +373,8 @@ public sealed class AgentEvent : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new(nameof(ContextFraction)));
         }
     }
-    private const double CtxWindow = 1_000_000;
-    public double ContextFraction => _contextCompacted || ContextTokens <= 0 ? 0 : Math.Min(1.0, ContextTokens / CtxWindow);
+    public double ContextFraction => _contextCompacted || ContextTokens <= 0 ? 0
+        : Math.Min(1.0, ContextTokens / (double)CompactWindow.For(Model, Cwd));
     public string ContextText => _contextCompacted ? "compacted"
         : ContextTokens <= 0 ? ""
         : ContextTokens >= 1_000_000 ? $"{ContextTokens / 1_000_000.0:0.0}M"

@@ -445,7 +445,7 @@
                         </Grid.ColumnDefinitions>
                         <ProgressBar Grid.Column="0" Visibility="{Binding ContextVisibility}"
                                      VerticalAlignment="Center" Height="4"
-                                     Minimum="0" Maximum="1000000" Value="{Binding ContextTokens}"
+                                     Minimum="0" Maximum="1" Value="{Binding ContextFraction, Mode=OneWay}"
                                      Foreground="{Binding ContextBrush}" Background="#1AFFFFFF" BorderThickness="0">
                           <ProgressBar.Template>
                             <ControlTemplate TargetType="ProgressBar">

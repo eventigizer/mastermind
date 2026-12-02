@@ -30,6 +30,16 @@ internal static class ClaudePaths
     public static string EditorsJson => Path.Combine(Config.AppDir, "editors.json");   // every editor a window's hello named
     /// <summary>A project's local settings file — where Mastermind's hook entries live.</summary>
     public static string SettingsLocal(string root) => Path.Combine(root, ".claude", "settings.local.json");
+    /// <summary>A project's shared settings file.</summary>
+    public static string SettingsShared(string root) => Path.Combine(root, ".claude", "settings.json");
+    /// <summary>The user's own settings file.</summary>
+    public static string UserSettings => Path.Combine(Home, "settings.json");
+    /// <summary>Claude Code's global config — beside the default folder, inside a relocated one.</summary>
+    public static string GlobalConfig => string.Equals(Path.GetFullPath(Home), DefaultHome, StringComparison.OrdinalIgnoreCase)
+        ? Path.Combine(Path.GetDirectoryName(DefaultHome)!, ".claude.json")
+        : Path.Combine(Home, ".claude.json");
+    /// <summary>Claude Code's folder where nothing relocates it — config's claudeDir default.</summary>
+    public static string DefaultHome => Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude"));
     /// <summary>A project's skills folder — where the handoff install writes its two skills (HandoffSkills.cs).</summary>
     public static string SkillsDir(string root) => Path.Combine(root, ".claude", "skills");
     // The projects.json manifest and the prompts file are config's manifestPath and promptsPath, not here.
