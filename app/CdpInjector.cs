@@ -198,16 +198,14 @@ return new Promise(res=>{let n=0;const iv=setInterval(()=>{
     private static string PermissionJs(string sessionId, string title, bool allow)
     {
         var pick = allow ? "btns[0]" : "btns[btns.length-1]";   // first = allow-once, last = deny
-        // The permission action buttons carry a lowercase `button_<hash>` class (the icon/copy/send buttons are
-        // capital-B `iconButton_`/`copyButton_`/`sendButton_` — excluded by the lowercase-`button_` filter).
         return "(()=>{" + CdpJs.Frame + CdpJs.SidOf + CdpJs.TitleHit + CdpJs.Target(sessionId, title)
-             + CdpJs.OnTarget + @"
+             + CdpJs.OnTarget + CdpJs.DialogButtons + CdpJs.Arm + @"
 if(!onTarget)return{match:false};
-const btns=[...d.querySelectorAll('[class*=permissionRequest] button')].filter(b=>/(^|\s)button_/.test(b.className||''));
+const btns=dialogButtons();
 if(!btns.length)return{match:true,clicked:false};
 const t=" + pick + @";
-t.click();
-return{match:true,clicked:true,label:((t.innerText||'').trim().slice(0,40))};})()";
+return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').trim().slice(0,40))}
+:{match:true,clicked:false,disabled:true});})()";
     }
 
     // ----- archive a session -------------------------------------------------

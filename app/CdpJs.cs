@@ -75,6 +75,30 @@ const host=document.querySelector('iframe');const d=host&&host.contentDocument;
 if(!d)return{claude:false};
 ";
 
+    /// <summary>Defines <c>dialogButtons()</c> — the permission dialog's action buttons, in order: their class is a
+    /// lowercase <c>button_&lt;hash&gt;</c>, the icon / copy / send buttons' a capital-B one.</summary>
+    public const string DialogButtons = @"
+const dialogButtons=()=>[...d.querySelectorAll('[class*=permissionRequest] button')].filter(b=>/(^|\s)button_/.test(b.className||''));
+";
+
+    /// <summary>Defines <c>arm(el)</c> — a pointer and mouse move over the element, then up to 2 s for it to enable,
+    /// true when it did — and <c>press(button)</c>: arm, then a pointer and mouse press and release and a click event.
+    /// A permission dialog's action buttons render disabled until a mouse move reaches the panel, and answer only a
+    /// full press, never a bare <c>click()</c>.</summary>
+    public const string Arm = @"
+const at=(b,extra)=>{const r=b.getBoundingClientRect();return{bubbles:true,cancelable:true,composed:true,
+clientX:r.x+r.width/2,clientY:r.y+r.height/2,button:0,pointerId:1,pointerType:'mouse',isPrimary:true,view:b.ownerDocument.defaultView,...extra};};
+const arm=async(b)=>{const o=at(b);
+for(const t of ['pointerover','pointerenter','pointermove'])b.dispatchEvent(new PointerEvent(t,o));
+for(const t of ['mouseover','mouseenter','mousemove'])b.dispatchEvent(new MouseEvent(t,o));
+const end=Date.now()+2000;while(b.disabled&&Date.now()<end)await new Promise(z=>setTimeout(z,50));
+return !b.disabled;};
+const press=async(b)=>{if(!await arm(b))return false;const dn=at(b,{buttons:1}),up=at(b);
+b.dispatchEvent(new PointerEvent('pointerdown',dn));b.dispatchEvent(new MouseEvent('mousedown',dn));
+b.dispatchEvent(new PointerEvent('pointerup',up));b.dispatchEvent(new MouseEvent('mouseup',up));
+b.dispatchEvent(new MouseEvent('click',up));return true;};
+";
+
     /// <summary>The target session as JS literals: <c>SID</c> (real id, may be '') and <c>TT</c> (cached title,
     /// fallback only).</summary>
     public static string Target(string sessionId, string title) =>
