@@ -23,6 +23,9 @@ It comes in four tiers — take only the ones you want.
 
    ![A card click switching the sidebar to its session](media/screens/switch.gif)
 
+   Claude Code's own panel can mark the sessions in its window that need you; Mastermind gathers every window's
+   sessions into one badge and one list.
+
 2. **Watch a project.** **Mastermind: Watch this project** writes Mastermind's hook entries into the project's
    `.claude/settings.local.json`, after showing you the diff, so its cards carry the live detail — what the agent is
    doing, what it asks. **Mastermind: Stop watching this project** takes exactly those entries out, the same way.
