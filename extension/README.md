@@ -38,6 +38,11 @@ It comes in four tiers — take only the ones you want.
    dispatch it to an agent there. **Mastermind: Use handoffs in this project** sets a project up; the relay is the
    Handoffs setting.
 
+   A handoff is a file, not a message passed along. Claude Code can also send messages between running sessions,
+   but agents relaying work to each other drift like a game of telephone: each retelling loses a little, and the last
+   agent acts on what is left. A handoff stays on disk as it was written, waits until you dispatch it — whether or
+   not a session is running in the other project — and the agent you give it to reads the original.
+
 Also in the box:
 
 - **VS Code health** shows, in each window's status bar, the memory of its TypeScript, ESLint and Angular servers and

@@ -2,8 +2,9 @@
 
 A desk for your Claude Code agents. Mastermind shows which agent, in which project, needs you or has just finished,
 and lets you act from one place: jump straight to that session, send it a prompt, allow or deny what it asks. It also
-carries handoffs between your projects — one project's agent writes the work down, and you dispatch it to an agent in
-the other. It runs as a small Windows app beside VS Code, and a VS Code extension connects each window to it. It is
+carries handoffs between your projects — one project's agent writes the work down as a file, and you dispatch it to an
+agent in the other, which reads it as it was written, never a retelling. It runs as a small Windows app beside VS Code,
+and a VS Code extension connects each window to it. It is
 built for Anthropic's Claude Code extension: its switch, send and allow / deny act in that extension's panel, not in
 VS Code's own Agents window.
 
