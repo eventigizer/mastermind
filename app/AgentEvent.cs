@@ -38,8 +38,9 @@ public enum AgentStatus { NeedsPermission, WaitingForYou, Finished, AwaitingTask
 /// <c>Baseline</c> is the synthetic "currently open" row; <c>Other</c> is any unrecognized event.
 /// <c>StopWaiting</c> is not a Claude Code hook: <see cref="AgentEvent.FromHook"/> casts a Stop whose payload lists a
 /// background task or a session cron under that name, so StatusCache persists the distinction a rescan restores.
-/// <c>PostModelSwitch</c> moves the card's model and nothing else.</summary>
-public enum RawKind { PermissionRequest, Notification, Stop, StopWaiting, SessionStart, SessionEnd, UserPromptSubmit, PreToolUse, PostToolUse, PostModelSwitch, Baseline, Other }
+/// <c>Question</c> is not one either: an AskUserQuestion call's PermissionRequest, cast under that name so the card and a
+/// rescan read WAITING FOR YOU, never a permission. <c>PostModelSwitch</c> moves the card's model and nothing else.</summary>
+public enum RawKind { PermissionRequest, Question, Notification, Stop, StopWaiting, SessionStart, SessionEnd, UserPromptSubmit, PreToolUse, PostToolUse, PostModelSwitch, Baseline, Other }
 
 /// <summary>
 /// One row in the list: a single hook event from a Claude Code session.
@@ -534,7 +535,13 @@ public sealed class AgentEvent : INotifyPropertyChanged
         var name = p.Event;
         var kind = KindOf(name);
         var autoAllow = AutoAllowStore.IsOn(p.SessionId);
-        if (kind == RawKind.PermissionRequest && autoAllow)
+        if (kind == RawKind.PermissionRequest && p.ToolName == QuestionTool)
+        {
+            // A question, auto-allowed or not: the engine ignores an allow that carries no answers, so it waits on you.
+            kind = RawKind.Question;
+            name = "Question";
+        }
+        else if (kind == RawKind.PermissionRequest && autoAllow)
         {
             // Auto-allowed: answered with no dialog by this exe, so the agent is already proceeding: a WORKING ping like PreToolUse, never an amber attention
             // event, and the panel never pops for a prompt you told it to stop asking about.
@@ -546,6 +553,9 @@ public sealed class AgentEvent : INotifyPropertyChanged
         {
             case RawKind.PermissionRequest:
                 tool = HookText.PermissionAction(p.ToolName, p.ToolInput, cwd);
+                break;
+            case RawKind.Question:
+                message = string.Join("\n\n", p.Questions);
                 break;
             case RawKind.PreToolUse:
                 tool = HookText.PreToolAction(p.ToolName, p.ToolInput, cwd);
@@ -696,10 +706,14 @@ public sealed class AgentEvent : INotifyPropertyChanged
     /// row and prunes by project. Full-path, NOT the leaf, so two same-leaf checkouts never collide.</summary>
     public static string ProjectKey(string cwd) => Paths.Key(cwd);
 
+    /// <summary>The tool whose PermissionRequest is a question — <see cref="RawKind.Question"/>.</summary>
+    private const string QuestionTool = "AskUserQuestion";
+
     /// <summary>Parse a raw hook event name into its typed kind ("baseline" is the synthetic scan row).</summary>
     private static RawKind KindOf(string ev) => ev switch
     {
         "PermissionRequest" => RawKind.PermissionRequest,
+        "Question"          => RawKind.Question,
         "Notification"      => RawKind.Notification,
         "Stop"              => RawKind.Stop,
         "StopFailure"       => RawKind.Stop,
@@ -728,6 +742,11 @@ public sealed class AgentEvent : INotifyPropertyChanged
                         !string.IsNullOrWhiteSpace(tool) ? "wants to " + tool
                         : !string.IsNullOrWhiteSpace(message) ? message
                         : "is asking for permission");
+
+            case RawKind.Question:
+                // `message` is the call's question texts; its dialog takes an answer, never an allow or a deny.
+                return (AgentStatus.WaitingForYou,
+                        !string.IsNullOrWhiteSpace(message) ? message : "is asking you a question");
 
             case RawKind.Notification:
                 // `tool` is the notification_type — FromHook drops every type outside the attention set. A restored

@@ -18,6 +18,8 @@ internal sealed class HookPayload
     public string ToolName { get; private set; } = "";
     /// <summary>The string-valued <c>tool_input</c> keys the action phrases read (<see cref="ToolInputKeys"/>).</summary>
     public Dictionary<string, string> ToolInput { get; } = new(StringComparer.Ordinal);
+    /// <summary>Each <c>tool_input.questions[].question</c> an AskUserQuestion call carries, in order; empty otherwise.</summary>
+    public List<string> Questions { get; private set; } = new();
     public string Prompt { get; private set; } = "";
     public string Message { get; private set; } = "";
     public string NotificationType { get; private set; } = "";
@@ -39,6 +41,7 @@ internal sealed class HookPayload
     { "command", "file_path", "notebook_path", "pattern", "url", "query", "description", "subagent_type" };
     private static readonly HashSet<string> TaskKeys = new(StringComparer.Ordinal) { "type", "description", "command" };
     private static readonly HashSet<string> CronKeys = new(StringComparer.Ordinal) { "schedule" };
+    private static readonly HashSet<string> QuestionKeys = new(StringComparer.Ordinal) { "question" };
 
     // A tool_response nests as deep as the tool's own output; past the reader's default of 64 it would refuse the body.
     private static readonly JsonReaderOptions Options = new() { MaxDepth = 512 };
@@ -62,7 +65,7 @@ internal sealed class HookPayload
                     case "session_id":             p.SessionId = Str(ref r); break;
                     case "cwd":                    p.Cwd = Str(ref r); break;
                     case "tool_name":              p.ToolName = Str(ref r); break;
-                    case "tool_input":             ReadObject(ref r, ToolInputKeys, p.ToolInput); break;
+                    case "tool_input":             ReadToolInput(ref r, p); break;
                     case "prompt":                 p.Prompt = Str(ref r); break;
                     case "message":                p.Message = Str(ref r); break;
                     case "notification_type":      p.NotificationType = Str(ref r); break;
@@ -99,6 +102,22 @@ internal sealed class HookPayload
         }
         r.Skip();
         return "";
+    }
+
+    /// <summary><c>tool_input</c>: its <see cref="ToolInputKeys"/> as strings, and an AskUserQuestion's question texts
+    /// off its <c>questions</c> array; every other value skipped, and a value that is not an object skipped whole.</summary>
+    private static void ReadToolInput(ref Utf8JsonReader r, HookPayload p)
+    {
+        if (r.TokenType != JsonTokenType.StartObject) { r.Skip(); return; }
+        while (r.Read() && r.TokenType == JsonTokenType.PropertyName)
+        {
+            var key = r.GetString();
+            r.Read();
+            if (key == "questions")
+                p.Questions = ReadObjects(ref r, QuestionKeys).ConvertAll(q => Get(q, "question")).FindAll(q => q.Length > 0);
+            else if (ToolInputKeys.Contains(key)) p.ToolInput[key] = Str(ref r);
+            else r.Skip();
+        }
     }
 
     /// <summary>The <paramref name="keys"/> of the current object into <paramref name="into"/> as strings, every other

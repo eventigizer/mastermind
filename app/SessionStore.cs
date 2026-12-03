@@ -65,8 +65,8 @@ internal sealed class SessionStore
     {
         if (string.IsNullOrEmpty(stop.SessionId)) return;
         _heldStops[stop.SessionId] = stop;
-        var card = Events.FirstOrDefault(e => e.SessionId == stop.SessionId && e.Status == AgentStatus.Working);
-        if (card != null) card.Detail = AgentEvent.FinishingNote;   // in place, and never into _lastCommand — it is no command
+        var card = Card(stop.SessionId);
+        if (card?.Status == AgentStatus.Working) card.Detail = AgentEvent.FinishingNote;   // in place, and never into _lastCommand — it is no command
         else AddEvent(AgentEvent.LocalStatus(stop.SessionId, stop.Cwd, AgentStatus.Working, AgentEvent.FinishingNote));
     }
 
@@ -112,10 +112,7 @@ internal sealed class SessionStore
     {
         if (string.IsNullOrEmpty(sessionId)) return false;
         if (_heldStops.TryGetValue(sessionId, out var held)) return DateTime.Now - held.When < window;
-        foreach (var e in Events)
-            if (e.SessionId == sessionId && e.Kind is RawKind.Stop or RawKind.StopWaiting)
-                return DateTime.Now - e.When < window;
-        return false;
+        return Card(sessionId) is { Kind: RawKind.Stop or RawKind.StopWaiting } stop && DateTime.Now - stop.When < window;
     }
 
     /// <summary>A subagent's tool ping: a heartbeat for the parent's card, never a status change — the stall clock of
@@ -160,7 +157,7 @@ internal sealed class SessionStore
     /// then the ones above it, closest first — the sessions an archive may move that project's sidebar onto.</summary>
     public List<string> NeighbourIds(string sessionId)
     {
-        var mine = Events.FirstOrDefault(e => e.SessionId == sessionId);
+        var mine = Card(sessionId);
         if (mine is null) return new List<string>();
         var key = AgentEvent.ProjectKey(mine.Cwd);
         var same = Events.Where(e => !string.IsNullOrEmpty(e.SessionId) && AgentEvent.ProjectKey(e.Cwd) == key).ToList();
@@ -170,19 +167,14 @@ internal sealed class SessionStore
 
     /// <summary>The session card's display title (resolved name, else project), or "" if it has no card yet.
     /// Used to label log lines with the session name instead of its hash.</summary>
-    public string TitleFor(string sessionId)
-    {
-        if (!string.IsNullOrEmpty(sessionId))
-            foreach (var e in Events) if (e.SessionId == sessionId) return e.DisplayTitle;
-        return "";
-    }
+    public string TitleFor(string sessionId) => Card(sessionId)?.DisplayTitle ?? "";
 
-    /// <summary>The session card's current status, or null if it has no card yet — lets the dispatcher skip a
-    /// no-op working-ping (a PostToolUse while already WORKING) instead of churning the card.</summary>
-    public AgentStatus? CurrentStatus(string sessionId)
+    /// <summary>The session's card as it stands, or null if it has no card yet — lets the dispatcher skip a no-op
+    /// working-ping (a PostToolUse while already WORKING) instead of churning the card, and tell a dialog it shows.</summary>
+    public AgentEvent Card(string sessionId)
     {
         if (!string.IsNullOrEmpty(sessionId))
-            foreach (var e in Events) if (e.SessionId == sessionId) return e.Status;
+            foreach (var e in Events) if (e.SessionId == sessionId) return e;
         return null;
     }
 

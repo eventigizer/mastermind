@@ -318,20 +318,23 @@ public partial class App : System.Windows.Application
             StatusCache.RecordPrompt(ev.SessionId, ev.YouText);
 
         // The session's card as it stands — nothing below changes it before the last guard reads it.
-        var current = _store.CurrentStatus(ev.SessionId);
+        var card = _store.Card(ev.SessionId);
+        var current = card?.Status;
+        // A dialog is open on the card: a permission, or a question — WAITING FOR YOU, its dialog the same underneath.
+        bool asking = current == AgentStatus.NeedsPermission || card?.Kind == RawKind.Question;
         bool toolPing = ev.Kind is RawKind.PreToolUse or RawKind.PostToolUse;
 
         // A new prompt, a permission ask, a question or a background wait: the turn a held Stop belonged to did not end
         // with it. A tool ping keeps the hold — a Stop hook that blocks continues the turn, and its next Stop replaces it.
-        if (ev.Kind is RawKind.UserPromptSubmit or RawKind.PermissionRequest or RawKind.Notification or RawKind.StopWaiting)
+        if (ev.Kind is RawKind.UserPromptSubmit or RawKind.PermissionRequest or RawKind.Question or RawKind.Notification
+            or RawKind.StopWaiting)
             _store.DropHeldStop(ev.SessionId);
 
-        // The engine sends a permission Notification 6 s into a dialog nobody has answered yet. On a card already
-        // asking it would swap the "wants to …" line for a generic one just as you come to read it — so it changes
-        // nothing there (user decision). It still counts where no request line exists, a worker's permission
-        // relayed to the lead.
-        if (ev.Kind == RawKind.Notification && HookText.IsPermissionNotification(p.NotificationType)
-            && current == AgentStatus.NeedsPermission)
+        // The engine sends a permission Notification 6 s into a dialog nobody has answered yet, a question's included.
+        // On a card already asking it would swap the "wants to …" line, or the question, for a generic one just as you
+        // come to read it — so it changes nothing there (user decision). It still counts where no request line exists,
+        // a worker's permission relayed to the lead.
+        if (ev.Kind == RawKind.Notification && HookText.IsPermissionNotification(p.NotificationType) && asking)
         {
             _log.Add(LogKind.Drop, tag + " → already asking, its request line kept");
             return;
@@ -352,7 +355,7 @@ public partial class App : System.Windows.Application
         // the engine, ahead of the PreToolUse curl sent before it, so a PreToolUse reaching a card that is asking changes
         // nothing. A tool ping landing within LateTool of the turn's Stop is that turn's last one arriving late. The
         // first test reads the payload's event: an auto-allowed PermissionRequest is cast as PreToolUse and proceeds.
-        if (p.Event == "PreToolUse" && current == AgentStatus.NeedsPermission) return;
+        if (p.Event == "PreToolUse" && asking) return;
         if (toolPing && _store.StoppedWithin(ev.SessionId, LateTool)) return;
 
         // A working-ping (a reply, or a Pre/PostToolUse) for a card that's ALREADY working must NOT re-add it
