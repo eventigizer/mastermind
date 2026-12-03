@@ -39,8 +39,9 @@ public enum AgentStatus { NeedsPermission, WaitingForYou, Finished, AwaitingTask
 /// <c>StopWaiting</c> is not a Claude Code hook: <see cref="AgentEvent.FromHook"/> casts a Stop whose payload lists a
 /// background task or a session cron under that name, so StatusCache persists the distinction a rescan restores.
 /// <c>Question</c> is not one either: an AskUserQuestion call's PermissionRequest, cast under that name so the card and a
-/// rescan read WAITING FOR YOU, never a permission. <c>PostModelSwitch</c> moves the card's model and nothing else.</summary>
-public enum RawKind { PermissionRequest, Question, Notification, Stop, StopWaiting, SessionStart, SessionEnd, UserPromptSubmit, PreToolUse, PostToolUse, PostModelSwitch, Baseline, Other }
+/// rescan read WAITING FOR YOU, never a permission. <c>PostModelSwitch</c> moves the card's model and nothing else.
+/// <c>Interrupt</c> ends a turn a stop cut, which fires no Stop.</summary>
+public enum RawKind { PermissionRequest, Question, Notification, Stop, StopWaiting, Interrupt, SessionStart, SessionEnd, UserPromptSubmit, PreToolUse, PostToolUse, PostModelSwitch, Baseline, Other }
 
 /// <summary>
 /// One row in the list: a single hook event from a Claude Code session.
@@ -585,6 +586,9 @@ public sealed class AgentEvent : INotifyPropertyChanged
                     }
                 }
                 break;
+            case RawKind.Interrupt:
+                message = InterruptedText(p.Source, p.Reason);
+                break;
             case RawKind.UserPromptSubmit:
                 you = HookText.CleanPrompt(p.Prompt);   // your side — the you block, never the detail line
                 break;
@@ -642,6 +646,21 @@ public sealed class AgentEvent : INotifyPropertyChanged
     /// <summary>A turn an API error ended, as its card reads: <c>failed: &lt;error&gt;</c>, then what the turn left.</summary>
     private static string FailedText(string error, string text) =>
         "failed: " + (error.Length > 0 ? error : "an API error") + (text.Length > 0 ? "\n\n" + text : "");
+
+    /// <summary>The detail of a stopped turn with nothing to say who stopped it — the registry's correction, a rescan.</summary>
+    public const string StoppedNote = "stopped — your turn";
+
+    /// <summary>A turn a stop cut, as its card reads: who stopped it and how, off Interrupt's source and reason.</summary>
+    private static string InterruptedText(string source, string reason)
+    {
+        var by = source switch { "user" => " by you", "session" => " by another session", "system" => " by Claude Code", _ => "" };
+        return reason switch
+        {
+            "rewind"            => "rewound" + by + " — your turn",
+            "permission_denied" => "stopped on a denied permission — your turn",
+            _                   => "stopped" + by + " — your turn",
+        };
+    }
 
     /// <summary>
     /// A scan row whose status is restored from the session's last known situation (a remembered hook
@@ -718,6 +737,7 @@ public sealed class AgentEvent : INotifyPropertyChanged
         "Stop"              => RawKind.Stop,
         "StopFailure"       => RawKind.Stop,
         "StopWaiting"       => RawKind.StopWaiting,
+        "Interrupt"         => RawKind.Interrupt,
         "SessionStart"      => RawKind.SessionStart,
         "SessionEnd"        => RawKind.SessionEnd,
         "UserPromptSubmit"  => RawKind.UserPromptSubmit,
@@ -769,6 +789,12 @@ public sealed class AgentEvent : INotifyPropertyChanged
                 // agent. `message` leads with what it waits on, then the final reply.
                 return (AgentStatus.AwaitingTask,
                         !string.IsNullOrWhiteSpace(message) ? message : "waiting on a background task");
+
+            case RawKind.Interrupt:
+                // A stop cut the turn, so no Stop and no final reply: your turn, as the registry's correction reads a
+                // stopped one. `message` says who stopped it; a restored row carries none.
+                return (AgentStatus.WaitingForYou,
+                        !string.IsNullOrWhiteSpace(message) ? message : StoppedNote);
 
             case RawKind.SessionStart:
                 // A session came online (startup / resume). List it like a baseline row; no note.

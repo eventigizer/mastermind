@@ -34,8 +34,11 @@ internal sealed class HookPayload
     public string ToModel { get; private set; } = "";
     /// <summary>Set only when the hook fired inside a subagent call — the event still carries the parent's session id.</summary>
     public string AgentId { get; private set; } = "";
-    /// <summary>SessionStart's <c>startup</c>, <c>resume</c>, <c>clear</c> or <c>compact</c>.</summary>
+    /// <summary>SessionStart's <c>startup</c>, <c>resume</c>, <c>clear</c> or <c>compact</c>; Interrupt's <c>user</c>,
+    /// <c>session</c> or <c>system</c> — who stopped the turn.</summary>
     public string Source { get; private set; } = "";
+    /// <summary>Interrupt's <c>stop</c>, <c>rewind</c>, <c>permission_denied</c> or <c>other</c>.</summary>
+    public string Reason { get; private set; } = "";
 
     private static readonly HashSet<string> ToolInputKeys = new(StringComparer.Ordinal)
     { "command", "file_path", "notebook_path", "pattern", "url", "query", "description", "subagent_type" };
@@ -82,6 +85,7 @@ internal sealed class HookPayload
                     case "to_model":               p.ToModel = Str(ref r); break;
                     case "agent_id":               p.AgentId = Str(ref r); break;
                     case "source":                 p.Source = Str(ref r); break;
+                    case "reason":                 p.Reason = Str(ref r); break;
                     default:                       r.Skip(); break;
                 }
             }

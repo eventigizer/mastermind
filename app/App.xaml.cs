@@ -324,10 +324,10 @@ public partial class App : System.Windows.Application
         bool asking = current == AgentStatus.NeedsPermission || card?.Kind == RawKind.Question;
         bool toolPing = ev.Kind is RawKind.PreToolUse or RawKind.PostToolUse;
 
-        // A new prompt, a permission ask, a question or a background wait: the turn a held Stop belonged to did not end
-        // with it. A tool ping keeps the hold — a Stop hook that blocks continues the turn, and its next Stop replaces it.
+        // A new prompt, a permission ask, a question, a background wait or a stop: the turn a held Stop belonged to did not
+        // end with it. A tool ping keeps the hold — a Stop hook that blocks continues the turn, and its next Stop replaces it.
         if (ev.Kind is RawKind.UserPromptSubmit or RawKind.PermissionRequest or RawKind.Question or RawKind.Notification
-            or RawKind.StopWaiting)
+            or RawKind.StopWaiting or RawKind.Interrupt)
             _store.DropHeldStop(ev.SessionId);
 
         // The engine sends a permission Notification 6 s into a dialog nobody has answered yet, a question's included.
@@ -421,6 +421,14 @@ public partial class App : System.Windows.Application
                 // agent, so nothing needs you yet: quiet like WORKING, never a panel pop. Recorded under its own name
                 // so a rescan or relaunch restores WAITING rather than FINISHED.
                 _log.Add(LogKind.Event, tag + " → waiting on background work");
+                StatusCache.Record(ev.SessionId, ev.RawEvent);
+                _store.AddEvent(ev);
+                break;
+
+            case RawKind.Interrupt:
+                // A stop cut the turn, and no Stop follows: WAITING FOR YOU at once, quiet as the registry's correction
+                // of a stopped turn always was — never a panel pop for a stop you pressed yourself.
+                _log.Add(LogKind.Event, tag + " → " + ev.Detail);
                 StatusCache.Record(ev.SessionId, ev.RawEvent);
                 _store.AddEvent(ev);
                 break;

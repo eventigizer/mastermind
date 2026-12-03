@@ -106,13 +106,15 @@ internal sealed class SessionStore
         if (!string.IsNullOrEmpty(e.SessionId) && _hookModel.TryGetValue(e.SessionId, out var m)) e.Model = m;
     }
 
-    /// <summary>True when the session's card came from a Stop received within <paramref name="window"/> — every hook event
-    /// rides its own curl, so the turn's last tool ping can land after its Stop, and the dispatcher drops it.</summary>
+    /// <summary>True when the session's card came from a Stop or an Interrupt received within <paramref name="window"/> —
+    /// every hook event rides its own curl, so the turn's last tool ping can land after its end, and the dispatcher drops
+    /// it.</summary>
     public bool StoppedWithin(string sessionId, TimeSpan window)
     {
         if (string.IsNullOrEmpty(sessionId)) return false;
         if (_heldStops.TryGetValue(sessionId, out var held)) return DateTime.Now - held.When < window;
-        return Card(sessionId) is { Kind: RawKind.Stop or RawKind.StopWaiting } stop && DateTime.Now - stop.When < window;
+        return Card(sessionId) is { Kind: RawKind.Stop or RawKind.StopWaiting or RawKind.Interrupt } stop
+            && DateTime.Now - stop.When < window;
     }
 
     /// <summary>A subagent's tool ping: a heartbeat for the parent's card, never a status change — the stall clock of
@@ -372,7 +374,7 @@ internal sealed class SessionStore
             if (to == null) continue;
             string detail = to == AgentStatus.Working
                 ? (_lastCommand.TryGetValue(cur.SessionId, out var cmd) ? cmd : "")
-                : st.Status == "idle" ? "stopped — your turn" : "waiting on you in VS Code";
+                : st.Status == "idle" ? AgentEvent.StoppedNote : "waiting on you in VS Code";
             var fresh = AgentEvent.LocalStatus(cur.SessionId, cur.Cwd, to.Value, detail);
             AddEvent(fresh);
             fixes.Add((fresh, to == AgentStatus.Working ? "PostToolUse" : "Notification"));
