@@ -44,7 +44,3 @@ requested by the user or the person installing or operating it.
 ## License
 
 MIT — see [LICENSE](LICENSE).
-
-## Sponsor
-
-Mastermind is free. If it saves you time, you can [sponsor it on GitHub](https://github.com/sponsors/dogadara).
