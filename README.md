@@ -10,7 +10,8 @@ VS Code's own Agents window.
 
 ## Install
 
-From the Visual Studio Marketplace or Open VSX — the links land here with the first release.
+From the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=eventigizer.mastermind) or
+[Open VSX](https://open-vsx.org/extension/eventigizer/mastermind).
 
 ## Build from source
 
@@ -28,6 +29,17 @@ You need the .NET SDK 10 or newer, and Node.js 22 for the extension.
 - `extension/` — the VS Code extension: starts the app, carries its settings in VS Code's Settings, shows the
   status-bar badge, and connects each window to the app.
 - `handoff_contract.md` — the contract every part of the handoff system keeps.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [dogadara](https://github.com/dogadara)
+- Approvers: [dogadara](https://github.com/dogadara)
+
+Privacy policy: this program will not transfer any information to other networked systems unless specifically
+requested by the user or the person installing or operating it.
 
 ## License
 

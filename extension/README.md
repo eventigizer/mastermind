@@ -74,6 +74,11 @@ Everything Mastermind can reach:
   even while Mastermind is closed; with New Session Auto Allow on, every session starts with it on.
 - **The debug port**, when you turn it on, lets any local process drive VS Code — fine on a machine only you use.
 
+## Code signing policy
+
+Who builds, reviews and approves each signed release, and the privacy policy:
+[Mastermind's code signing policy](https://github.com/eventigizer/mastermind#code-signing-policy).
+
 ## Updates
 
 An update lands when you click Restart Extensions or restart VS Code. Either ends that window's running Claude
