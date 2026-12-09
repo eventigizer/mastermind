@@ -47,7 +47,7 @@ internal static class PromptRoute
     private static readonly HashSet<string> _warnedTokens = new(StringComparer.Ordinal);   // UI thread (the tick) only
 
     /// <summary>DST token → the root of the one project carrying exactly that token. Null when none does (the caller
-    /// flags UNKNOWN DEST, never guesses — the retired bare MOB / MOBFUNC spellings included) and when two do: a token
+    /// flags UNKNOWN DEST, never guesses — a retired spelling included) and when two do: a token
     /// two projects claim routes nowhere, and warns once.</summary>
     public static string DestRoot(string dst, IReadOnlyList<ProjectEntry> projects)
     {

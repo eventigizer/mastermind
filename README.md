@@ -41,6 +41,11 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 Privacy policy: this program will not transfer any information to other networked systems unless specifically
 requested by the user or the person installing or operating it.
 
+## Sponsor
+
+Mastermind is free and open source. If it saves you time, you can support its development through
+[GitHub Sponsors](https://github.com/sponsors/dogadara).
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
