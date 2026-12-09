@@ -30,17 +30,6 @@ You need the .NET SDK 10 or newer, and Node.js 22 for the extension.
   status-bar badge, and connects each window to the app.
 - `handoff_contract.md` — the contract every part of the handoff system keeps.
 
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
-
-- Committers and reviewers: [dogadara](https://github.com/dogadara)
-- Approvers: [dogadara](https://github.com/dogadara)
-
-Privacy policy: this program will not transfer any information to other networked systems unless specifically
-requested by the user or the person installing or operating it.
-
 ## Sponsor
 
 Mastermind is free and open source. If it saves you time, you can support its development through
