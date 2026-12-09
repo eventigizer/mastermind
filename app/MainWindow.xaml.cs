@@ -4,6 +4,8 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media.Animation;
 using Brush = System.Windows.Media.Brush;
+using Point = System.Windows.Point;
+using Size = System.Windows.Size;
 using System.Windows.Threading;
 
 namespace Mastermind;
@@ -21,6 +23,7 @@ public partial class MainWindow : Window
     private DispatcherTimer _saveTimer;
     private DispatcherTimer _pollTimer;
     private bool _restored;   // suppress saves until the startup restore has finished
+    private double? _userCardWidth, _userCardHeight;   // the corner handle's size; null = the design size
     private bool _allowClose;
     private int _lastNeed;    // the big count pops only on a rise
     private readonly System.Collections.ObjectModel.ObservableCollection<string> _toasts = new();   // transient Warn banners
@@ -43,7 +46,7 @@ public partial class MainWindow : Window
             _prompts,
             new System.Windows.Data.CollectionContainer { Collection = _store.Events },
         };
-        ApplyListLayout();                     // normal = vertical column; fullscreen = column-major (set on toggle)
+        ApplyListLayout();                     // normal = rows; fullscreen = column-major (set on toggle)
         LogList.ItemsSource = _log.Lines;
         _log.Added += () => LogScroller.ScrollToEnd();   // keep the newest line in view
         ToastHost.ItemsSource = _toasts;
@@ -76,15 +79,12 @@ public partial class MainWindow : Window
         LocationChanged += (_, _) => ScheduleSave();
         SizeChanged += (_, _) => ScheduleSave();
 
-        // The panel's floor, once laid out: its fixed rows — the band under the list counted at its full height whether
-        // the big count or the log shows, since both can start hidden — and one whole card in the list, which keeps the
-        // design height in normal mode. A window shorter than that grows upward, so one parked in a corner keeps its
-        // bottom edge on the screen — up to its monitor's work-area top, past which it grows down, so one saved near the
-        // top keeps its header, the drag handle, on the screen.
+        // A window shorter than its floor (UpdateMinHeight) grows upward, so one parked in a corner keeps its bottom edge
+        // on the screen — up to its monitor's work-area top, past which it grows down, so one saved near the top keeps
+        // its header, the drag handle, on the screen.
         Loaded += (_, _) =>
         {
-            MinHeight = TitleBar.ActualHeight + ListScroller.Padding.Top + CardDesignHeight + CardGap + ListScroller.Padding.Bottom
-                        + Math.Max(BigCount.Height, LogPanel.Height) + Footer.ActualHeight;
+            UpdateMinHeight();
             if (!_full && Height < MinHeight)
             {
                 Top = Math.Max(Top - (MinHeight - Height), CurrentWorkArea().Top);
@@ -279,6 +279,9 @@ public partial class MainWindow : Window
         ApplyLogVisible(st?.LogVisible != false);
         if (st == null) { PlaceAtCorner(); _restored = true; return; }
 
+        _userCardWidth = st.CardWidth;
+        _userCardHeight = st.CardHeight;
+        UpdateCardHeight();   // the constructor's layout sized the cards before the saved size was read
         if (st.Width > 120 && st.Height > 160) { Width = st.Width; Height = st.Height; }
         Left = st.Left; Top = st.Top;
         Topmost = st.Topmost;
@@ -327,6 +330,8 @@ public partial class MainWindow : Window
             FullLeft = _full ? Left : 0,
             FullTop = _full ? Top : 0,
             LogVisible = LogPanel.Visibility == Visibility.Visible,
+            CardWidth = _userCardWidth,
+            CardHeight = _userCardHeight,
         });
     }
 
@@ -356,6 +361,320 @@ public partial class MainWindow : Window
             Height = h;
         }
         else if (edge.Contains("Bottom")) Height = Math.Max(MinHeight, Height + e.VerticalChange);
+    }
+
+    // A card handle's drag: the pointer and the cards' size at the press, the card it moves, that card's top-left in the
+    // list at the press, how many times the pointer's pace its handle moves on each axis, and the scrollbar modes the
+    // drag hides.
+    private Point _gripPress;
+    private Size _gripPressSize;
+    private FrameworkElement _gripCard;
+    private Point _gripCardAt;
+    private double _gripPushX = 1, _gripPushY = 1;
+    private ScrollBarVisibility _gripBarV, _gripBarH;
+    private const double SnapPx = 6;
+
+    /// <summary>A card's corner handle (App.xaml CardSizeGrip). The size follows the pointer's movement since the press,
+    /// measured against the window, never the handle's own delta — every card resizes, so the cards above push the
+    /// dragged one, and its handle, further than the pointer moved. The list scrolls to keep the dragged card where it
+    /// was, its scrollbar hidden for the drag; on the axis it cannot scroll the movement is divided by the push the
+    /// cards before the dragged one add. Grey guides mark the limits and a count says how many cards fit. The
+    /// release saves the size with the placement; a double-click puts the design size back.</summary>
+    private void CardGrip_DragStarted(object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e)
+    {
+        _gripPress = Mouse.GetPosition(this);
+        _gripPressSize = new Size((double)Resources["CardWidth"], (double)Resources["CardHeight"]);
+        _gripCard = sender as FrameworkElement;
+        while (_gripCard != null && _gripCard is not Border)
+            _gripCard = UiTree.Parent(_gripCard) as FrameworkElement;
+        _gripCardAt = CardTopLeft() ?? default;
+        // The k cards before it on the axis the list cannot scroll grow with it, moving its handle k+1 times the pointer.
+        _gripPushX = _full ? 1 : CardsBefore(_gripCardAt.X - ListScroller.Padding.Left, _gripPressSize.Width + CardGapX) + 1;
+        _gripPushY = _full ? CardsBefore(_gripCardAt.Y - ListScroller.Padding.Top, _gripPressSize.Height + CardGap) + 1 : 1;
+        _gripBarV = ListScroller.VerticalScrollBarVisibility;
+        _gripBarH = ListScroller.HorizontalScrollBarVisibility;
+        if (_gripBarV == ScrollBarVisibility.Auto) ListScroller.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        if (_gripBarH == ScrollBarVisibility.Auto) ListScroller.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        GuideRight.Visibility = GripCountBox.Visibility = Visibility.Visible;
+        UpdateGripGuides(_gripPress);
+    }
+
+    private void CardGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+    {
+        var at = Mouse.GetPosition(this);
+        _userCardWidth = SnapCardWidth(_gripPressSize.Width + (at.X - _gripPress.X) / _gripPushX);   // floor: UserCardWidth
+        _userCardHeight = _gripPressSize.Height + (at.Y - _gripPress.Y) / _gripPushY;
+        UpdateCardHeight();
+        UpdateLayout();
+        if (CardTopLeft() is Point now)
+        {
+            if (_full) ListScroller.ScrollToHorizontalOffset(ListScroller.HorizontalOffset + now.X - _gripCardAt.X);
+            else ListScroller.ScrollToVerticalOffset(ListScroller.VerticalOffset + now.Y - _gripCardAt.Y);
+        }
+        UpdateGripGuides(at);
+    }
+
+    private void CardGrip_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        ListScroller.VerticalScrollBarVisibility = _gripBarV;
+        ListScroller.HorizontalScrollBarVisibility = _gripBarH;
+        GuideRight.Visibility = GuideBottom.Visibility = GripCountBox.Visibility = Visibility.Collapsed;
+        _gripCard = null;
+        ScheduleSave();
+    }
+
+    /// <summary>The dragged card's top-left in the list, or null once it has left the list — its session ended.</summary>
+    private Point? CardTopLeft()
+        => _gripCard != null && _gripCard.IsDescendantOf(ListScroller)
+            ? BoxInList(_gripCard).TopLeft
+            : null;
+
+    /// <summary>How many cards sit before one at this offset from the list's padding, at this card pitch.</summary>
+    private static double CardsBefore(double offset, double pitch) => Math.Max(0, Math.Round(offset / pitch));
+
+    /// <summary>An element's box in the list's own coordinates — where the guide canvas draws.</summary>
+    private Rect BoxInList(FrameworkElement e) => e.TransformToAncestor(ListScroller).TransformBounds(new Rect(e.RenderSize));
+
+    /// <summary>The width at which a whole number of cards fills a row exactly, when one is within SnapPx of the drag's;
+    /// else the drag's own.</summary>
+    private double SnapCardWidth(double w)
+    {
+        double area = CardAreaWidth;
+        for (int n = 1; area / n - CardGapX >= MinCardWidth; n++)
+        {
+            double fill = Math.Floor(area / n - CardGapX);
+            if (Math.Abs(w - fill) <= SnapPx) return fill;
+        }
+        return w;
+    }
+
+    /// <summary>The drag's guides, in the list's own coordinates: the right line where a card's width stops (one card
+    /// filling a row), the bottom line in fullscreen where the dragged card's height stops (two per column), and beside
+    /// the pointer the cards that fit across and down the list at the size shown.</summary>
+    private void UpdateGripGuides(Point at)
+    {
+        double left = ListScroller.Padding.Left, top = ListScroller.Padding.Top;
+        GuideRight.X1 = GuideRight.X2 = left + MaxCardWidth;
+        GuideRight.Y1 = top;
+        GuideRight.Y2 = top + CardAreaHeight;
+        var card = _full ? CardTopLeft() : null;
+        GuideBottom.Visibility = card.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        if (card is Point c)
+        {
+            GuideBottom.Y1 = GuideBottom.Y2 = c.Y + FullscreenMaxCardHeight;
+            GuideBottom.X1 = left;
+            GuideBottom.X2 = left + CardAreaWidth;
+        }
+        double w = (double)Resources["CardWidth"], h = (double)Resources["CardHeight"];
+        int across = Math.Max(1, (int)(CardAreaWidth / (w + CardGapX)));
+        int down = Math.Max(1, (int)(CardAreaHeight / (h + CardGap)));
+        GripCount.Text = $"{across} × {down}";
+        var p = TranslatePoint(at, ListGuides);
+        Canvas.SetLeft(GripCountBox, p.X + 14);
+        Canvas.SetTop(GripCountBox, p.Y + 14);
+    }
+
+    // A session card's drag to a new place: the card pressed and where, in the list's coordinates; the card in flight;
+    // the index among the session cards it would land at.
+    private const string CardFormat = "Mastermind.Card";
+    private const double EdgeScroll = 40;   // the band at the list's edges that scrolls it during a drag
+    private AgentEvent _cardPressed;
+    private Point _cardPress;
+    private AgentEvent _cardDragged;
+    private int? _cardDropAt;
+
+    /// <summary>A press on a session card arms its drag — anywhere but a control, whose press is its own click. The
+    /// incoming-prompts card never arms one, so it stays first.</summary>
+    private void EventList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _cardPressed = DraggableCard(e.OriginalSource as DependencyObject);
+        _cardPress = e.GetPosition(ListScroller);
+    }
+
+    /// <summary>Past the system drag distance the armed card's drag starts; short of it the press stays a click, so the
+    /// title, chip and project name still navigate. The drag is modal: the dragged card dims until it ends.</summary>
+    private void EventList_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        var at = e.GetPosition(ListScroller);
+        if (_cardPressed != null && e.LeftButton == MouseButtonState.Pressed
+            && (Math.Abs(at.X - _cardPress.X) >= SystemParameters.MinimumHorizontalDragDistance
+                || Math.Abs(at.Y - _cardPress.Y) >= SystemParameters.MinimumVerticalDragDistance))
+        {
+            _cardDragged = _cardPressed;
+            _cardPressed = null;
+            var container = EventList.ItemContainerGenerator.ContainerFromItem(_cardDragged) as UIElement;
+            if (container != null) container.Opacity = 0.45;
+            try
+            {
+                System.Windows.DragDrop.DoDragDrop(EventList, new System.Windows.DataObject(CardFormat, _cardDragged),
+                    System.Windows.DragDropEffects.Move);
+            }
+            finally
+            {
+                if (container != null) container.Opacity = 1;
+                _cardDragged = null;
+                DropBar.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    /// <summary>The session card a press inside it would drag, or null when the press is on a control — a button, a
+    /// toggle, a text box, the size handle, a scrollbar — or outside a session card.</summary>
+    private AgentEvent DraggableCard(DependencyObject d) => CardAt(d, x => x is System.Windows.Controls.Primitives.ButtonBase
+        or System.Windows.Controls.Primitives.TextBoxBase or System.Windows.Controls.Primitives.Thumb
+        or System.Windows.Controls.Primitives.ScrollBar);
+
+    /// <summary>The session card <paramref name="d"/> sits in, or null when it sits outside one or inside an element
+    /// <paramref name="keeps"/> says keeps the pointer for itself.</summary>
+    private AgentEvent CardAt(DependencyObject d, Func<DependencyObject, bool> keeps)
+    {
+        for (; d != null; d = UiTree.Parent(d))
+        {
+            if (keeps(d)) return null;
+            if (ReferenceEquals(ItemsControl.ItemsControlFromItemContainer(d), EventList))
+                return EventList.ItemContainerGenerator.ItemFromContainer(d) as AgentEvent;
+        }
+        return null;
+    }
+
+    /// <summary>A right-click on a session card opens its glow menu — the palette, then None, the current pick checked.
+    /// One in a text box keeps that box's own copy menu, and the incoming-prompts card has none.</summary>
+    private void EventList_PreviewMouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        var card = CardAt(e.OriginalSource as DependencyObject, x => x is System.Windows.Controls.Primitives.TextBoxBase);
+        if (card != null)
+        {
+            var key = SessionStore.CardKey(card);
+            var current = CardStore.Glow(key);
+            var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = EventList };
+            foreach (var (name, colour) in CardPalette.Colours) menu.Items.Add(GlowItem(key, name, colour, current == name));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(GlowItem(key, null, null, current == null));
+            menu.IsOpen = true;
+            e.Handled = true;
+        }
+    }
+
+    // One row of a card's glow menu: a swatch and the colour's name in a TextBlock — a MenuItem header eats the first
+    // underscore — or None. The pick saves, then repaints the card the store holds now, since a hook event may have
+    // replaced the one right-clicked.
+    private System.Windows.Controls.MenuItem GlowItem(string key, string? name, System.Windows.Media.Color? colour, bool picked)
+    {
+        var label = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        if (colour is System.Windows.Media.Color c)
+            label.Children.Add(new Border
+            {
+                Width = 12, Height = 12, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 8, 0),
+                Background = new System.Windows.Media.SolidColorBrush(c), BorderThickness = new Thickness(1),
+                BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x40, 0, 0, 0)),
+            });
+        label.Children.Add(new TextBlock { Text = name ?? "None" });
+        var item = new System.Windows.Controls.MenuItem { Header = label, IsChecked = picked };
+        item.Click += (_, _) =>
+        {
+            CardStore.SetGlow(key, name);
+            var card = _store.Card(key);
+            card?.GlowChanged();
+            _log.Add(LogKind.Info, $"glow · {name ?? "none"} on {card?.DisplayTitle ?? key}");
+        };
+        return item;
+    }
+
+    /// <summary>Over the list, a card in flight shows where it would land and scrolls the list near its edges. It handles
+    /// DragEnter too: every child is a drop target, and crossing into one raises DragLeave — which hides the bar — then
+    /// DragEnter with no DragOver, so the enter puts the bar back before a frame shows it gone.</summary>
+    private void List_DragOver(object sender, System.Windows.DragEventArgs e)
+    {
+        e.Effects = System.Windows.DragDropEffects.None;
+        if (_cardDragged != null && e.Data.GetDataPresent(CardFormat))
+        {
+            e.Effects = System.Windows.DragDropEffects.Move;
+            var at = e.GetPosition(ListScroller);
+            _cardDropAt = CardDropAt(at);
+            if (_full)
+            {
+                if (at.X < EdgeScroll) ListScroller.ScrollToHorizontalOffset(ListScroller.HorizontalOffset - EdgeScroll / 2);
+                else if (at.X > ListScroller.ActualWidth - EdgeScroll) ListScroller.ScrollToHorizontalOffset(ListScroller.HorizontalOffset + EdgeScroll / 2);
+            }
+            else if (at.Y < EdgeScroll) ListScroller.ScrollToVerticalOffset(ListScroller.VerticalOffset - EdgeScroll / 2);
+            else if (at.Y > ListScroller.ActualHeight - EdgeScroll) ListScroller.ScrollToVerticalOffset(ListScroller.VerticalOffset + EdgeScroll / 2);
+        }
+        e.Handled = true;
+    }
+
+    private void List_DragLeave(object sender, System.Windows.DragEventArgs e) => DropBar.Visibility = Visibility.Collapsed;
+
+    /// <summary>The drop places every session card in the new order (<see cref="CardStore.Place"/>), so only the dragged
+    /// card moves, and resorts the list.</summary>
+    private void List_Drop(object sender, System.Windows.DragEventArgs e)
+    {
+        if (_cardDragged != null && _cardDropAt is int at)
+        {
+            var keys = _store.Events.Select(SessionStore.CardKey).ToList();
+            var key = SessionStore.CardKey(_cardDragged);
+            int from = keys.IndexOf(key);
+            if (from >= 0)
+            {
+                keys.RemoveAt(from);
+                keys.Insert(at > from ? at - 1 : at, key);
+                CardStore.Place(keys);
+                _store.Resort();
+            }
+        }
+        DropBar.Visibility = Visibility.Collapsed;
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Where a card dropped at <paramref name="at"/> lands: before the session card under the pointer — or the nearest
+    /// one, past the last card or in a gap — when the pointer is on its leading half (left in normal mode, top in
+    /// fullscreen), else after it; the bar goes in the gap on that side. Null with no session card in the list.
+    /// </summary>
+    private int? CardDropAt(Point at)
+    {
+        int best = -1;
+        double bestDist = double.MaxValue;
+        Rect bestBox = Rect.Empty;
+        for (int i = 0; i < _store.Events.Count; i++)
+        {
+            if (EventList.ItemContainerGenerator.ContainerFromItem(_store.Events[i]) is FrameworkElement c && c.IsVisible)
+            {
+                var box = BoxInList(c);
+                double dx = Math.Max(0, Math.Max(box.Left - at.X, at.X - box.Right));
+                double dy = Math.Max(0, Math.Max(box.Top - at.Y, at.Y - box.Bottom));
+                double dist = dx * dx + dy * dy;
+                if (dist < bestDist) { best = i; bestDist = dist; bestBox = box; }
+            }
+        }
+        DropBar.Visibility = best < 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (best < 0) return null;
+
+        // The container's box holds the card and its right / bottom margin, so a gap's centre is half a gap in.
+        bool before = _full ? at.Y < bestBox.Top + bestBox.Height / 2 : at.X < bestBox.Left + bestBox.Width / 2;
+        if (_full)
+        {
+            DropBar.Width = bestBox.Width - CardGapX;
+            DropBar.Height = 3;
+            Canvas.SetLeft(DropBar, bestBox.Left);
+            Canvas.SetTop(DropBar, (before ? bestBox.Top : bestBox.Bottom) - CardGap / 2 - 1.5);
+        }
+        else
+        {
+            DropBar.Width = 3;
+            DropBar.Height = bestBox.Height - CardGap;
+            Canvas.SetLeft(DropBar, (before ? bestBox.Left : bestBox.Right) - CardGapX / 2 - 1.5);
+            Canvas.SetTop(DropBar, bestBox.Top);
+        }
+        return before ? best : best + 1;
+    }
+
+    private void CardGrip_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        _userCardWidth = null;
+        _userCardHeight = null;
+        UpdateCardHeight();
+        ScheduleSave();
+        e.Handled = true;
     }
 
     // Fullscreen is pinned to its monitor's work area: a header drag there only knocks the dashboard off its fill
@@ -708,38 +1027,62 @@ public partial class MainWindow : Window
     // RESERVED always, so the bar appearing or vanishing can never re-trigger the height it depends on.
     private const double CardDesignHeight = 372;
     private const double CardDesignWidth = 344;   // App.xaml CardWidth
+    // The card's floor: every row shown, two detail lines. Mastermind.UiProbe measures it and fails when either stops
+    // covering the card it lays out.
+    public const double MinCardHeight = 312;
+    public const double MinCardWidth = 256;
     private const double CardGap = 6;
     private const double CardGapX = 8;            // EventCard's right margin
-    private const double HScrollBand = 14;
+
+    // The user's card size from the corner handle, else the design size — never under the floor.
+    private double UserCardHeight => Math.Max(_userCardHeight ?? CardDesignHeight, MinCardHeight);
+    private double UserCardWidth => Math.Max(_userCardWidth ?? CardDesignWidth, MinCardWidth);
+
+    // The room the cards flow in: the list less its padding and the host's scrollbar gutter — the vertical column in
+    // normal mode, the horizontal band in fullscreen, never the bar's drawn thickness — reserved always, so a bar
+    // appearing or vanishing never re-flows the cards, and a width that fills a row exactly still fits once it shows.
+    private double CardAreaWidth => ListScroller.ActualWidth - ListScroller.Padding.Left - ListScroller.Padding.Right
+                                    - (_full ? 0 : SystemParameters.VerticalScrollBarWidth);
+    private double CardAreaHeight => ListScroller.ActualHeight - ListScroller.Padding.Top - ListScroller.Padding.Bottom
+                                     - (_full ? SystemParameters.HorizontalScrollBarHeight : 0);
+    // The widest a card may be — one card filling a row — and fullscreen's tallest — two cards per column.
+    private double MaxCardWidth => Math.Floor(CardAreaWidth - CardGapX);
+    private double FullscreenMaxCardHeight => Math.Floor(CardAreaHeight / 2 - CardGap);
 
     /// <summary>
-    /// Fullscreen cards always fit TWO per column: when two design-height rows don't fit the list's height (a
-    /// 768px laptop, or the log strip open), every card shrinks to half the space — only the * detail row gives up
-    /// height, the pinned rows stay put. A screen that fits two at design height keeps them; normal mode (one
-    /// column that scrolls down) always uses the design height. Across, fullscreen fits WHOLE columns: as many
-    /// design-width cards as the width holds, each widened to share what is left, so no visible column is cut
-    /// through. Driven off the list's own size, so it follows fullscreen toggles, the log strip and monitor moves alike.
+    /// Every card takes the user's size (<see cref="UserCardWidth"/> / <see cref="UserCardHeight"/>). The width is
+    /// held to the card area (<see cref="CardAreaWidth"/>), so a card is never cut off — the floor still winning.
+    /// Fullscreen always fits TWO cards per column: a height over half the list's height (a 768px laptop, the log
+    /// strip open) is capped at half — only the * detail row gives up height, the pinned rows stay put. Driven off the
+    /// list's own size, so it follows fullscreen toggles, the log strip and monitor moves alike.
     /// </summary>
     private void UpdateCardHeight()
     {
-        double h = CardDesignHeight, w = CardDesignWidth;
-        if (_full)
-        {
-            double avail = ListScroller.ActualHeight - ListScroller.Padding.Top - ListScroller.Padding.Bottom - HScrollBand;
-            if (avail > 0 && avail < 2 * (CardDesignHeight + CardGap)) h = Math.Floor(avail / 2 - CardGap);
-            double across = ListScroller.ActualWidth - ListScroller.Padding.Left - ListScroller.Padding.Right;
-            int columns = (int)(across / (CardDesignWidth + CardGapX));
-            if (columns >= 1) w = Math.Floor(across / columns - CardGapX);
-        }
+        double h = UserCardHeight, w = UserCardWidth;
+        UpdateMinHeight();
+        if (_full && CardAreaHeight > 0) h = Math.Min(h, FullscreenMaxCardHeight);
+        if (CardAreaWidth > 0) w = Math.Max(Math.Min(w, MaxCardWidth), MinCardWidth);
         if (!(Resources["CardHeight"] is double cur && cur == h)) Resources["CardHeight"] = h;
         if (!(Resources["CardWidth"] is double curW && curW == w)) Resources["CardWidth"] = w;
+    }
+
+    /// <summary>
+    /// The panel's floor, once laid out: its fixed rows — the band under the list counted at its full height whether
+    /// the big count or the log shows, since both can start hidden — and one whole card, at the smaller of the user's
+    /// card height and the design height, so a tall card scrolls rather than forcing a tall window.
+    /// </summary>
+    private void UpdateMinHeight()
+    {
+        if (IsLoaded)
+            MinHeight = TitleBar.ActualHeight + ListScroller.Padding.Top + Math.Min(UserCardHeight, CardDesignHeight) + CardGap
+                        + ListScroller.Padding.Bottom + Math.Max(BigCount.Height, LogPanel.Height) + Footer.ActualHeight;
     }
 
     private void ListScroller_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateCardHeight();
 
     /// <summary>
-    /// The card flow depends on the mode. Normal: a single vertical column (WrapPanel Horizontal in a narrow
-    /// window) that scrolls down. Fullscreen: column-major (WrapPanel Vertical) — cards fill top→bottom then
+    /// The card flow depends on the mode. Normal: rows (WrapPanel Horizontal) — one card per row in a narrow
+    /// window — that scroll down. Fullscreen: column-major (WrapPanel Vertical) — cards fill top→bottom then
     /// spill into the next column, the panel bounded to the viewport height, scrolling sideways. Paired with
     /// the urgency sort this packs the cards that need you into the top-left first.
     /// </summary>
@@ -769,7 +1112,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void ListScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (ListScroller.HorizontalScrollBarVisibility != ScrollBarVisibility.Auto) return;   // normal mode
+        if (!_full) return;   // normal mode — never read off a scrollbar's mode, which a card handle's drag hides
         if (e.OriginalSource is DependencyObject src
             && WheelScroll.HasScrollableInnerScroller(src, ListScroller)) return;
         ListScroller.ScrollToHorizontalOffset(

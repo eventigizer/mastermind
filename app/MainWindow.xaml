@@ -111,8 +111,11 @@
       <!-- ============================ LIST ============================== -->
       <!-- 12px top padding: breathing room between the title bar and the first card row (the cards used to
            start flush under the header; the phantom-row removals bought back the height it costs). -->
+      <!-- A transparent background so a dragged card finds the list past its last card too (List_Drag*). -->
       <ScrollViewer x:Name="ListScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled" Padding="14,12,10,2" CanContentScroll="False"
+                    Background="Transparent" AllowDrop="True"
+                    DragEnter="List_DragOver" DragOver="List_DragOver" Drop="List_Drop" DragLeave="List_DragLeave"
                     PreviewMouseWheel="ListScroller_PreviewMouseWheel" SizeChanged="ListScroller_SizeChanged">
         <Grid>
           <!-- empty state: genuine quiet (nothing needs you) -->
@@ -141,7 +144,9 @@
                        HorizontalAlignment="Center"/>
           </StackPanel>
 
-          <ItemsControl x:Name="EventList">
+          <ItemsControl x:Name="EventList" PreviewMouseLeftButtonDown="EventList_PreviewMouseLeftButtonDown"
+                        PreviewMouseMove="EventList_PreviewMouseMove"
+                        PreviewMouseRightButtonUp="EventList_PreviewMouseRightButtonUp">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <WrapPanel Orientation="Horizontal"/>
@@ -166,6 +171,7 @@
                   </Border.Style>
                   <!-- Height is the shared EventCard height (App.xaml CardHeight, every card the same); the prompt list
                        scrolls INSIDE the * row so the card never grows or shrinks with prompt count. -->
+                  <Grid>
                   <Grid Margin="13,11,13,12">
                     <Grid.RowDefinitions>
                       <RowDefinition Height="Auto"/>
@@ -247,6 +253,9 @@
                       </ItemsControl>
                     </ScrollViewer>
                   </Grid>
+                  <Thumb Style="{StaticResource CardSizeGrip}" DragStarted="CardGrip_DragStarted" DragDelta="CardGrip_DragDelta"
+                         DragCompleted="CardGrip_DragCompleted" MouseDoubleClick="CardGrip_MouseDoubleClick"/>
+                  </Grid>
                 </Border>
               </DataTemplate>
               <!-- Session card -->
@@ -255,7 +264,8 @@
                      identity lives on ONE element (the monogram chip in the secondary row) and the heavy-model
                      state on ONE element (the filled model toggle) — the earlier per-project wash + coloured
                      border + fable red border stacked three meanings onto the card surfaces and none of them
-                     read. Borders carry no meaning; don't re-hang one here. -->
+                     read. Borders carry no meaning; don't re-hang one here. The one hue on the shell is the glow
+                     the user picks from the card's menu (GlowBrush), from a palette without status hues. -->
                 <Border Style="{StaticResource EventCard}" ToolTip="{Binding Cwd}">
                   <Grid>
                     <Grid.ColumnDefinitions>
@@ -263,6 +273,33 @@
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
+
+                    <!-- The user's glow: a blurred stroke along the card's inner edge, on its own layer under
+                         everything — the blur there leaves the card's text its ClearType. Clipped to the rounded
+                         inner edge (one less than the card's corner radius, inside its 1px border), since a
+                         Border's radius never clips its children; collapsed with no pick. -->
+                    <Grid Grid.ColumnSpan="3" IsHitTestVisible="False">
+                      <Grid.Style>
+                        <Style TargetType="Grid">
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding GlowBrush}" Value="{x:Null}">
+                              <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Grid.Style>
+                      <Grid.Clip>
+                        <MultiBinding>
+                          <MultiBinding.Converter><local:RoundedClip Radius="12"/></MultiBinding.Converter>
+                          <Binding Path="ActualWidth" RelativeSource="{RelativeSource Self}"/>
+                          <Binding Path="ActualHeight" RelativeSource="{RelativeSource Self}"/>
+                        </MultiBinding>
+                      </Grid.Clip>
+                      <Border BorderBrush="{Binding GlowBrush}" BorderThickness="6" CornerRadius="15" Margin="-3"
+                              Opacity="0.8">
+                        <Border.Effect><BlurEffect Radius="28"/></Border.Effect>
+                      </Border>
+                    </Grid>
 
                     <!-- (The left status accent bar is GONE — the status pill is the one status surface now,
                          sized like the monogram chip so the two identity/state anchors read as peers.) -->
@@ -583,6 +620,9 @@
                         </Border>
                       </Grid>
                     </Grid>
+                    <Thumb x:Name="SizeGrip" Grid.Column="0" Grid.ColumnSpan="3" Style="{StaticResource CardSizeGrip}"
+                           DragStarted="CardGrip_DragStarted" DragDelta="CardGrip_DragDelta"
+                           DragCompleted="CardGrip_DragCompleted" MouseDoubleClick="CardGrip_MouseDoubleClick"/>
                   </Grid>
                 </Border>
               </DataTemplate>
@@ -590,6 +630,21 @@
           </ItemsControl>
         </Grid>
       </ScrollViewer>
+
+      <!-- Drag guides over the list's cell, each shown only while its drag runs. A card handle's (CardGrip_*): grey
+           dashes where the card's width and, in fullscreen, its height stop, and the count of cards that fit at the
+           pointer. A card's own (List_Drag*): the bar where it lands, in the bright neutral accent. Never a hue — every
+           hue on the panel names a status. -->
+      <Canvas x:Name="ListGuides" Grid.Row="1" IsHitTestVisible="False">
+        <Line x:Name="GuideRight" Visibility="Collapsed" Stroke="{StaticResource TextLo}" StrokeThickness="1" StrokeDashArray="4 3"/>
+        <Line x:Name="GuideBottom" Visibility="Collapsed" Stroke="{StaticResource TextLo}" StrokeThickness="1" StrokeDashArray="4 3"/>
+        <Border x:Name="GripCountBox" Visibility="Collapsed" Background="{StaticResource Surface}"
+                BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1" CornerRadius="6" Padding="7,2">
+          <TextBlock x:Name="GripCount" Foreground="{StaticResource TextHi}" FontSize="11"
+                     Typography.NumeralAlignment="Tabular"/>
+        </Border>
+        <Rectangle x:Name="DropBar" Visibility="Collapsed" Fill="{StaticResource Accent}" RadiusX="1.5" RadiusY="1.5"/>
+      </Canvas>
 
       <!-- ========================= BIG COUNT ============================ -->
       <!-- The log strip's place while it is hidden, at its height so the cards never jump: who needs you, big enough

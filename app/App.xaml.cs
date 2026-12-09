@@ -111,6 +111,8 @@ public partial class App : System.Windows.Application
         try
         {
             _store.AddRange(Sessions.ScanActive());
+            // A card's placed position goes with its session, and a SessionEnd sent while Mastermind was down is lost.
+            CardStore.Prune(_store.Events.Select(SessionStore.CardKey));
             _reconciler.RecomputeDegraded();   // empty baseline while VS Code is open = blind, not quiet
         }
         catch { }
@@ -538,6 +540,13 @@ public partial class App : System.Windows.Application
         // The panel can sit on a monitor you can't see (fullscreen on the second screen) — the tray is the one
         // control always on the primary, so the rescue lives here, not on the panel.
         menu.Items.Add("Move to primary monitor", null, (_, _) => { _win.ShowPanel(force: true); _win.MoveToPrimary(); });
+        // Every dragged place dropped: the cards go back to project-then-title order.
+        menu.Items.Add("Reset card order", null, (_, _) =>
+        {
+            CardStore.ClearOrder();
+            _store.Resort();
+            _log.Add(LogKind.Info, "order · reset — every card back to project-then-title order");
+        });
         // Clean hidden/stale sessions from disk. Always present — the handler itself enforces the safety gate
         // (refuses + tells you to close VS Code first). No Refresh item: that's the header ↻ in the panel.
         menu.Items.Add("Clean hidden sessions", null, (_, _) => _win.CleanHiddenSessions());
@@ -645,8 +654,7 @@ public partial class App : System.Windows.Application
             Platform.EditorWindows.GrantForeground();
             var prompt = PromptPresets.HealthCheckText();
             var before = await CdpSwitcher.SidebarSessions();
-            var open = _clients.OpenNew(hostPid, prompt);
-            var error = open == null ? "it is no longer connected" : await open;
+            var error = await _clients.OpenNew(hostPid, prompt);
             if (error != null)
             {
                 Fail($"health check · {name}: {error}", "The window did not open the session.", "Check the window is still open, then pick it again.");

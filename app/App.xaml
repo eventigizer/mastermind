@@ -5,13 +5,13 @@
   <Application.Resources>
     <ResourceDictionary>
 
-      <!-- The card design height — every card shares it outside fullscreen. MainWindow overrides this key in its
-           own resources while fullscreen when two rows at this height don't fit (UpdateCardHeight): the cards
-           shrink so two always fit per column, and only the * detail row gives up the height. The sys namespace is
+      <!-- The card design height — the size every card shares until the user drags a card's corner. MainWindow
+           overrides this key in its own resources with the user's height (UpdateCardHeight), capped in fullscreen so
+           two cards always fit per column; only the * detail row gives up the height. The sys namespace is
            declared ON the element: Mastermind.UiProbe parses this dictionary cut out of the file, with only the
            two standard namespaces re-declared. -->
       <sys:Double xmlns:sys="clr-namespace:System;assembly=System.Runtime" x:Key="CardHeight">372</sys:Double>
-      <!-- The card width, overridden the same way while fullscreen so whole columns fill the width (UpdateCardHeight). -->
+      <!-- The card design width, overridden the same way with the user's width, held to the list's visible width (UpdateCardHeight). -->
       <sys:Double xmlns:sys="clr-namespace:System;assembly=System.Runtime" x:Key="CardWidth">344</sys:Double>
 
       <!-- ============================ PALETTE ============================ -->
@@ -196,6 +196,38 @@
              expander bodies are each MaxHeight-bounded with their own scrollbar; this is the backstop. -->
         <Setter Property="ClipToBounds" Value="True"/>
         <Setter Property="Margin" Value="0,0,8,6"/>
+      </Style>
+
+      <!-- A card's size handle, in the corner of every card and shown while that card is under the mouse or the handle
+           drags: its drag sizes every card, a double-click puts the design size back (MainWindow CardGrip_*). Its box
+           stays under the actions row's go button, which ends 10px above the card's bottom, and the strokes inside
+           the card's rounded corner — Mastermind.UiProbe asserts the clearance. -->
+      <Style x:Key="CardSizeGrip" TargetType="Thumb">
+        <Setter Property="Width" Value="10"/>
+        <Setter Property="Height" Value="8"/>
+        <Setter Property="HorizontalAlignment" Value="Right"/>
+        <Setter Property="VerticalAlignment" Value="Bottom"/>
+        <Setter Property="Cursor" Value="SizeNWSE"/>
+        <Setter Property="Visibility" Value="Hidden"/>
+        <Setter Property="ToolTip" Value="Drag to size every card · double-click for the default size"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="Thumb">
+              <Grid Background="Transparent">
+                <Path Data="M 2,6 L 8,0 M 5,6 L 8,3" Stroke="{StaticResource TextMid}" StrokeThickness="1.2"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+              </Grid>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Border}}" Value="True">
+            <Setter Property="Visibility" Value="Visible"/>
+          </DataTrigger>
+          <Trigger Property="IsDragging" Value="True">
+            <Setter Property="Visibility" Value="Visible"/>
+          </Trigger>
+        </Style.Triggers>
       </Style>
 
       <!-- ===================== PILL GRAMMAR ============================= -->

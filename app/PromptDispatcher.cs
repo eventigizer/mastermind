@@ -70,6 +70,7 @@ internal sealed class PromptDispatcher
         var cmd = PromptRoute.DispatchText(it.FileName);   // config's dispatch text — by default the processor skill, which a hand-typed draft may precede
         var (r, sid) = await CdpInjector.TryCreateAndSend(Paths.Key(it.DestRoot), cmd);
         if (r == CdpInjector.CreateResult.PortOff && Clients != null) { await TypeIntoNew(it, moved, key, cmd); return; }
+        if (r == CdpInjector.CreateResult.NotReached) (r, sid) = await OpenSidebarAndRetry(it, cmd);
         if (r == CdpInjector.CreateResult.Sent)
         {
             if (!string.IsNullOrEmpty(sid)) PromptOwnerStore.Set(key, sid);
@@ -77,6 +78,30 @@ internal sealed class PromptDispatcher
         }
         else RollBack(moved, it);   // back to Waiting → no owner
         LogCdp(it, r, "new agent");
+    }
+
+    private static readonly TimeSpan SidebarWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>No Claude sidebar to reach in the receiving window — its side bar closed, or the window just opened: the
+    /// one window holding the project opens one through its shell (editor.open with no session and nothing typed, the
+    /// explorer item's call), and the create retries while the sidebar loads. The blank session it opened ends when the
+    /// create starts the dispatch's own. No such window, or one that refused, leaves NotReached.</summary>
+    private async Task<(CdpInjector.CreateResult, string)> OpenSidebarAndRetry(PromptItem it, string cmd)
+    {
+        var result = (CdpInjector.CreateResult.NotReached, (string)null);
+        int host = Clients?.HostFor(it.DestRoot) ?? 0;
+        if (host != 0)
+        {
+            _log.Add(LogKind.Info, $"dispatch new · no Claude sidebar in {Paths.Leaf(it.DestRoot)} — its window opens one");
+            var answer = await Clients.OpenNew(host, null);
+            var end = DateTime.UtcNow + SidebarWait;
+            while (!ClientHub.Refused(answer) && result.Item1 == CdpInjector.CreateResult.NotReached && DateTime.UtcNow < end)
+            {
+                await Task.Delay(1000);
+                result = await CdpInjector.TryCreateAndSend(Paths.Key(it.DestRoot), cmd);
+            }
+        }
+        return result;
     }
 
     private static readonly TimeSpan NewSessionWait = TimeSpan.FromSeconds(20);
@@ -102,8 +127,7 @@ internal sealed class PromptDispatcher
             PromptOwnerStore.Set(key, PromptOwnerStore.Pending, typed: true);
             var before = LiveSessions.RunningIn(it.DestRoot).Select(r => r.SessionId).ToHashSet();
             Platform.EditorWindows.GrantForeground();   // the panel's click holds the foreground — the raise below needs it
-            var open = Clients.OpenNew(host, cmd);
-            var answer = open == null ? "its window disconnected" : await open;
+            var answer = await Clients.OpenNew(host, cmd);
             if (ClientHub.Refused(answer)) { RestorePortOff(moved, it, answer); return; }
             Raise(it.DestRoot);
             // A tick takes the record off PENDING once the session that sent it shows — that one has a transcript, so the

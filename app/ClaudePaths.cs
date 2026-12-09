@@ -22,6 +22,7 @@ internal static class ClaudePaths
     // The exe's own state lives in its app folder.
     public static string StatusJson    => Path.Combine(Config.AppDir, "status.json");     // per-session last status
     public static string WindowJson    => Path.Combine(Config.AppDir, "window.json");     // window placement
+    public static string CardsJson     => Path.Combine(Config.AppDir, "cards.json");      // per-card prefs: the order the user dragged the cards to, the glow picked
     public static string AutoAllowJson => Path.Combine(Config.AppDir, "autoallow.json");  // per-session auto-allow toggle
     public static string PromptOwnersJson => Path.Combine(Config.AppDir, "prompt_owners.json"); // per-processing-file owner session id (orphan detection for the incoming-prompt inbox)
     public static string WatchedJson => Path.Combine(Config.AppDir, "watched.json");   // the roots the shell's watch wrote to

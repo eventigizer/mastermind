@@ -168,10 +168,11 @@ internal sealed class ClientHub
     /// <summary>Open a NEW sidebar session in one window with <paramref name="prompt"/> typed in, unsent — the same
     /// command with no session id. The answer says the window ran the command, never that
     /// the session showed: the sidebar loads after it, and the extension drops the prompt when the sidebar has not
-    /// connected in 15 s. Waited on 10 s — a hot window's extension host can be slow to run it at all. Null when that
-    /// window is no longer connected; else a task ending in null once the window ran it, or in why it did not. UI
-    /// thread.</summary>
-    public Task<string> OpenNew(int hostPid, string prompt) => OpenInHost(hostPid, null, prompt);
+    /// connected in 15 s. Waited on 10 s — a hot window's extension host can be slow to run it at all. A task ending in
+    /// null once the window ran it, or in why it did not — that window no longer connected among the reasons. UI
+    /// thread. A null prompt opens the session with nothing typed.</summary>
+    public Task<string> OpenNew(int hostPid, string prompt)
+        => OpenInHost(hostPid, null, prompt) ?? Task.FromResult("its window is no longer connected");
 
     /// <summary>One session by id in one window — session restore's open: <c>editor.open</c> starts its
     /// <c>claude.exe</c> with nothing typed, or only switches to it when it runs. Waited

@@ -50,9 +50,7 @@ public static class WheelScroll
         {
             if (node is ScrollViewer sv && sv != boundary && sv.ScrollableHeight > 0) return true;
             if (node is TextBoxBase tb && tb.ExtentHeight > tb.ViewportHeight + 0.5) return true;
-            node = node is Visual or System.Windows.Media.Media3D.Visual3D
-                ? VisualTreeHelper.GetParent(node)
-                : LogicalTreeHelper.GetParent(node);
+            node = UiTree.Parent(node);
         }
         return false;
     }

@@ -18,6 +18,11 @@ public sealed class WindowState
     // Activity-log strip visibility. Nullable so a pre-existing window.json (no field) reads as null =
     // "default" = shown, rather than a hard false that would hide it for anyone who saved state before this.
     public bool? LogVisible { get; set; }
+
+    // The user's card size, set from a card's corner handle. Null = the design size, so a window.json saved before
+    // the handle existed reads as today's cards.
+    public double? CardWidth { get; set; }
+    public double? CardHeight { get; set; }
 }
 
 /// <summary>

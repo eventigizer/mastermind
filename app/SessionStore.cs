@@ -48,6 +48,7 @@ internal sealed class SessionStore
         _lastPrompt.Remove(sessionId);
         _hookModel.Remove(sessionId);
         _heldStops.Remove(sessionId);
+        CardStore.Remove(sessionId);   // the placed position, saved in cards.json
     }
 
     // Stops held while the session's own Stop hooks still run: Mastermind's entry fires as they START, the registry
@@ -171,12 +172,13 @@ internal sealed class SessionStore
     /// Used to label log lines with the session name instead of its hash.</summary>
     public string TitleFor(string sessionId) => Card(sessionId)?.DisplayTitle ?? "";
 
-    /// <summary>The session's card as it stands, or null if it has no card yet — lets the dispatcher skip a no-op
-    /// working-ping (a PostToolUse while already WORKING) instead of churning the card, and tell a dialog it shows.</summary>
-    public AgentEvent Card(string sessionId)
+    /// <summary>The card as it stands, by session id or any <see cref="CardKey"/> — a placeholder's too — or null if it has
+    /// no card yet: lets the dispatcher skip a no-op working-ping (a PostToolUse while already WORKING) instead of
+    /// churning the card, tell a dialog it shows, and repaint a card a hook event replaced.</summary>
+    public AgentEvent Card(string key)
     {
-        if (!string.IsNullOrEmpty(sessionId))
-            foreach (var e in Events) if (e.SessionId == sessionId) return e;
+        if (!string.IsNullOrEmpty(key))
+            foreach (var e in Events) if (CardKey(e) == key) return e;
         return null;
     }
 
@@ -206,18 +208,14 @@ internal sealed class SessionStore
     /// </summary>
     public void Sync(IEnumerable<AgentEvent> scanned)
     {
-        // Card identity: real sessions by id, placeholder rows by their project key.
-        static string Key(AgentEvent e) => string.IsNullOrEmpty(e.SessionId)
-            ? "::" + AgentEvent.ProjectKey(e.Cwd) : e.SessionId;
-
         var existing = new Dictionary<string, AgentEvent>(StringComparer.Ordinal);
-        foreach (var e in Events) existing[Key(e)] = e;
+        foreach (var e in Events) existing[CardKey(e)] = e;
 
         var wantKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var s in scanned)
         {
             if (Hidden(s)) continue;
-            var k = Key(s);
+            var k = CardKey(s);
             if (!wantKeys.Add(k)) continue;                 // de-dup a doubled scan row
             if (existing.TryGetValue(k, out var cur) && cur.Status == s.Status)
             {
@@ -243,11 +241,15 @@ internal sealed class SessionStore
         }
 
         for (int i = Events.Count - 1; i >= 0; i--)         // drop what the scan no longer lists
-            if (!wantKeys.Contains(Key(Events[i]))) Events.RemoveAt(i);
+            if (!wantKeys.Contains(CardKey(Events[i]))) Events.RemoveAt(i);
 
         ResortInternal();
         Fire();
     }
+
+    /// <summary>A card's identity: a real session by its id, a placeholder row by its project key.</summary>
+    internal static string CardKey(AgentEvent e) => string.IsNullOrEmpty(e.SessionId)
+        ? "::" + AgentEvent.ProjectKey(e.Cwd) : e.SessionId;
 
     /// <summary>
     /// A live hook event: drop this session's prior card (or its project's empty placeholder), insert at
@@ -534,14 +536,17 @@ internal sealed class SessionStore
     }
 
     /// <summary>
-    /// The ONE card order, shared by this store and the startup scan (<see cref="Sessions.ScanActive"/>). Group by
-    /// PROJECT — the project list's order first (passed in — ProjectList.Order), then the rest alphabetically by name — and within a project
-    /// by session TITLE, untitled cards last, session id breaking a duplicate-name tie. NO status / urgency /
-    /// recency term: any status-based ordering moves a card the instant its status changes (the whole "cards keep
-    /// jumping" complaint); a title changes only on a rename or a first resolve, so a card moves only then.
+    /// The ONE card order, shared by this store and the startup scan (<see cref="Sessions.ScanActive"/>). The cards the
+    /// user placed by drag first, by their place (<see cref="CardStore"/>); then the rest grouped by PROJECT — the
+    /// project list's order first (passed in — ProjectList.Order), then the rest alphabetically by name — and within a
+    /// project by session TITLE, untitled cards last, session id breaking a duplicate-name tie. So a new card lands
+    /// after every placed one. NO status / urgency / recency term: any status-based ordering moves a card the instant
+    /// its status changes (the whole "cards keep jumping" complaint); a title changes only on a rename or a first
+    /// resolve, so an unplaced card moves only then, and a placed one only when the user drags it.
     /// </summary>
     internal static List<AgentEvent> CardOrder(IEnumerable<AgentEvent> cards, Func<string, int> order) => cards
-        .OrderBy(e => order(e.ProjectName))
+        .OrderBy(e => CardStore.Position(CardKey(e)) ?? int.MaxValue)
+        .ThenBy(e => order(e.ProjectName))
         .ThenBy(e => e.ProjectName, StringComparer.OrdinalIgnoreCase)
         .ThenBy(e => string.IsNullOrWhiteSpace(e.Title))
         .ThenBy(e => e.Title ?? "", StringComparer.OrdinalIgnoreCase)

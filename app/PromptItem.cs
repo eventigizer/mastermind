@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.IO;
 using Brush = System.Windows.Media.Brush;
-using SolidColorBrush = System.Windows.Media.SolidColorBrush;
-using BrushConverter = System.Windows.Media.BrushConverter;
 
 namespace Mastermind;
 
@@ -115,8 +113,7 @@ public sealed class PromptItem : INotifyPropertyChanged
 
     public string Key => Paths.Key(FullPath);   // identity for the store diff
 
-    private static SolidColorBrush F(string hex) { var b=(SolidColorBrush)new BrushConverter().ConvertFromString(hex)!; b.Freeze(); return b; }
-    public Brush Accent => F(
+    public Brush Accent => Paint.Solid(
         State == PromptState.InProcess ? (OwnerAlive || Typed ? "#6E7E8F" : "#6EA8FE")   // processing or typed = busy steel-grey (matches Working); an orphan is your move — blue
         : IsParked || Unresolved ? "#8893A6" : "#6EA8FE");                               // parked / unknown = dimmed slate; ready or to send = your move — blue, never amber (NEEDS PERMISSION's)
 

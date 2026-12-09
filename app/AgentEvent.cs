@@ -3,7 +3,6 @@ using System.Linq;
 using System.Text.Json;
 using Brush = System.Windows.Media.Brush;
 using SolidColorBrush = System.Windows.Media.SolidColorBrush;
-using BrushConverter = System.Windows.Media.BrushConverter;
 using Color = System.Windows.Media.Color;
 
 namespace Mastermind;
@@ -17,15 +16,9 @@ public sealed class TodoItem
     public string Glyph => Status == "completed" ? "✓" : Status == "in_progress" ? "▸" : "○";
     public Brush GlyphBrush => Status == "completed" ? Done : Status == "in_progress" ? Active : Pending;
 
-    private static SolidColorBrush F(string hex)
-    {
-        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
-        b.Freeze();
-        return b;
-    }
-    private static readonly Brush Done    = F("#5FB87A");   // finished — the FINISHED green
-    private static readonly Brush Active  = F("#F4F4F6");   // in progress — bright neutral; blue means your turn
-    private static readonly Brush Pending = F("#8893A6");
+    private static readonly Brush Done    = Paint.Solid("#5FB87A");   // finished — the FINISHED green
+    private static readonly Brush Active  = Paint.Solid("#F4F4F6");   // in progress — bright neutral; blue means your turn
+    private static readonly Brush Pending = Paint.Solid("#8893A6");
 }
 
 /// <summary>The display state of a session card. Each value maps to a label + colours + sort rank via the
@@ -428,9 +421,7 @@ public sealed class AgentEvent : INotifyPropertyChanged
         if (f < 0.45)      { r = 140; g = 140; b = 146; }                                                               // flat grey
         else if (f < 0.60) { double t = (f - 0.45) / (0.60 - 0.45); r = L(140, 229, t); g = L(140, 72, t); b = L(146, 77, t); } // grey -> red
         else               { double t = (f - 0.60) / 0.40; r = L(229, 255, t); g = L(72, 26, t);   b = L(77, 26, t); }  // red  -> crazy red
-        var br = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)r, (byte)g, (byte)b));
-        br.Freeze();
-        return br;
+        return Paint.Solid(System.Windows.Media.Color.FromRgb((byte)r, (byte)g, (byte)b));
     }
 
     // Label + colours, all derived from Status through the one style table: pill label, pill text colour, pill bg tint.
@@ -463,34 +454,36 @@ public sealed class AgentEvent : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     // ---- colours -----------------------------------------------------------
-    private static SolidColorBrush Solid(string hex)
-    {
-        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
-        b.Freeze();
-        return b;
-    }
-    private static readonly Brush CTitleHi    = Solid("#F4F4F6");   // real title — matches the XAML TextHi
-    private static readonly Brush CTitleMuted = Solid("#A8A8B4");   // default-title stand-in — matches TextMid
-    private static readonly Brush CTextLo     = Solid("#868691");   // a dimmed card's text — matches TextLo
-    private static readonly Brush CAmber  = Solid("#E0A458");
-    private static readonly Brush CGreen  = Solid("#5FB87A");
-    private static readonly Brush CBlue   = Solid("#6EA8FE");
-    private static readonly Brush CSlate  = Solid("#8893A6");
-    private static readonly Brush CWork   = Solid("#6E7E8F");   // muted steel-GREY: agent busy, recede — pulled off the waiting-blue so "your turn" and "just busy" never read alike
-    private static readonly Brush CFable  = Solid("#FF3B30");   // HOT red for the heavy model — louder than the muted #E0524D error red on purpose; it fills the model TOGGLE (its only surface), never the card or the status accent
-    private static readonly Brush TAmber  = Solid("#26E0A458");
-    private static readonly Brush TGreen  = Solid("#265FB87A");
-    private static readonly Brush TBlue   = Solid("#266EA8FE");
-    private static readonly Brush TSlate  = Solid("#208893A6");
-    private static readonly Brush TWork   = Solid("#206E7E8F");
+    private static readonly Brush CTitleHi    = Paint.Solid("#F4F4F6");   // real title — matches the XAML TextHi
+    private static readonly Brush CTitleMuted = Paint.Solid("#A8A8B4");   // default-title stand-in — matches TextMid
+    private static readonly Brush CTextLo     = Paint.Solid("#868691");   // a dimmed card's text — matches TextLo
+    private static readonly Brush CAmber  = Paint.Solid("#E0A458");
+    private static readonly Brush CGreen  = Paint.Solid("#5FB87A");
+    private static readonly Brush CBlue   = Paint.Solid("#6EA8FE");
+    private static readonly Brush CSlate  = Paint.Solid("#8893A6");
+    private static readonly Brush CWork   = Paint.Solid("#6E7E8F");   // muted steel-GREY: agent busy, recede — pulled off the waiting-blue so "your turn" and "just busy" never read alike
+    private static readonly Brush CFable  = Paint.Solid("#FF3B30");   // HOT red for the heavy model — louder than the muted #E0524D error red on purpose; it fills the model TOGGLE (its only surface), never the card or the status accent
+    private static readonly Brush TAmber  = Paint.Solid("#26E0A458");
+    private static readonly Brush TGreen  = Paint.Solid("#265FB87A");
+    private static readonly Brush TBlue   = Paint.Solid("#266EA8FE");
+    private static readonly Brush TSlate  = Paint.Solid("#208893A6");
+    private static readonly Brush TWork   = Paint.Solid("#206E7E8F");
+
+    /// <summary>The glow the user picked for this card (<see cref="CardStore.Glow"/>), read at bind time so a card a hook
+    /// event replaces keeps it; null with none.</summary>
+    public Brush? GlowBrush => CardPalette.GlowBrush(CardStore.Glow(SessionStore.CardKey(this)));
+
+    /// <summary>A pick changed this card's glow.</summary>
+    public void GlowChanged() => PropertyChanged?.Invoke(this, new(nameof(GlowBrush)));
 
     // ---- per-project MONOGRAM chip -------------------------------------------------------------------
     // Project identity is ONE element: an inverted chip — the bright neutral Accent fill, dark initials — leading the
-    // card's secondary row. Identity rides the TEXT and brightness, never a hue: every hue on the panel names a status
+    // card's secondary row. Identity rides the TEXT and brightness, never a hue: every status hue names a status
     // (green finished, blue your turn, amber permission, red cost, grey busy), and a hued chip beside a same-hued
     // status pill read as one signal. The project-key idiom of status desks (Jira and Linear keys, Grafana panel
     // titles), where colour is kept for state. Everything else carries no project marking either: the card
-    // background is flat Surface, the border the neutral hairline, the project-name text TextMid.
+    // background is flat Surface, the border the neutral hairline, the project-name text TextMid. The one other hue
+    // is the glow the user picks per card, from a palette without status hues (CardPalette).
 
     /// <summary>The chip's initials — the project's identity: its config label, else its routing token (the one the
     /// handoff filenames use: FEtoBE__…), else initials off the folder name, so an unknown checkout still reads. The

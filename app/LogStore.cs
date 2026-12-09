@@ -2,8 +2,6 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using Brush = System.Windows.Media.Brush;
-using SolidColorBrush = System.Windows.Media.SolidColorBrush;
-using BrushConverter = System.Windows.Media.BrushConverter;
 
 namespace Mastermind;
 
@@ -68,20 +66,13 @@ internal sealed class LogStore
 
     public void Clear() => Lines.Clear();
 
-    private static SolidColorBrush Solid(string hex)
-    {
-        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
-        b.Freeze();
-        return b;
-    }
-
     // kind → line brightness, no hue (every hue on the panel names a card status). Drop = dimmest (ignored/hidden),
     // Event = calm (the firehose), Info = brighter (lifecycle), Warn = brightest (something off — it toasts too).
     private static readonly Dictionary<LogKind, Brush> Tints = new()
     {
-        [LogKind.Event] = Solid("#9A9AA6"),
-        [LogKind.Drop]  = Solid("#6E6E7A"),
-        [LogKind.Info]  = Solid("#C8C8D0"),
-        [LogKind.Warn]  = Solid("#F4F4F6"),
+        [LogKind.Event] = Paint.Solid("#9A9AA6"),
+        [LogKind.Drop]  = Paint.Solid("#6E6E7A"),
+        [LogKind.Info]  = Paint.Solid("#C8C8D0"),
+        [LogKind.Warn]  = Paint.Solid("#F4F4F6"),
     };
 }
