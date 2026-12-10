@@ -198,13 +198,10 @@ internal static class CdpSwitcher
         return raised;
     }
 
-    /// <summary>Read-only sidebar probe: is this a Claude sidebar, which session is it on, which project.
+    /// <summary>Read-only sidebar probe: is this a Claude chat in either look, which session is it on, which project.
     /// No clicks, no dropdown — safe to run on every webview in parallel.</summary>
     private static readonly string ProbeJs =
-        "(()=>{" + CdpJs.Frame + @"
-const hist=[...d.querySelectorAll('button')].some(b=>b.getAttribute('aria-label')==='Session history');
-if(!hist)return{claude:false};
-" + CdpJs.SidOf + CdpJs.ActiveCwd + @"
+        "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.ActiveCwd + @"
 return{claude:true,sid:activeSid(),cwd:activeCwd()};})()";
 
     /// <summary>

@@ -75,6 +75,12 @@ const host=document.querySelector('iframe');const d=host&&host.contentDocument;
 if(!d)return{claude:false};
 ";
 
+    /// <summary>Bails with <c>{claude:false}</c> unless the frame is a Claude chat — its message input, present in either
+    /// look and through a permission dialog; the new look's Sessions view and a markdown preview carry none.</summary>
+    public const string Chat = @"
+if(!d.querySelector('[aria-label=""Message input""]'))return{claude:false};
+";
+
     /// <summary>Defines <c>dialogButtons()</c> — the permission dialog's action buttons, in order: their class is a
     /// lowercase <c>button_&lt;hash&gt;</c>, the icon / copy / send buttons' a capital-B one.</summary>
     public const string DialogButtons = @"
