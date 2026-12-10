@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.2
+
+- Works in Claude Code's new panel look as well as the old one, each window by the look it runs: switching to a
+  session, sending a prompt, allow and deny, archive, the model toggle and a new-agent dispatch.
+- The startup check of the panel's selectors covers each look, and runs again as each window connects.
+- Archiving a card lets Claude Code end the session's process itself first, and the reaper spares an archived session
+  still running background work.
+- Transcripts, the session registry and IDE locks are read with sharing, so Claude Code's own writes never fail
+  mid-read.
+
 ## 1.0.1
 
 - Size every card from the handle in its lower-right corner; double-click it for the default size. Fullscreen keeps
