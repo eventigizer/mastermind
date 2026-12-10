@@ -47,6 +47,10 @@ internal static class CdpSwitcher
     /// <summary>One Claude sidebar's read-only answer: which webview, the session it shows, that session's cwd.</summary>
     internal sealed record Probe(CdpClient.Target Wv, string Sid, string Cwd);
 
+    /// <summary>The windows' shells, set by App once built — a new-look chat has no in-panel dropdown, so its switch
+    /// runs through the window holding the session. Null leaves the new look unswitched.</summary>
+    internal static ClientHub Clients { get; set; }
+
     /// <param name="sessionId">The real session id — the primary and only trustworthy key.</param>
     /// <param name="sessionTitle">Cached display title; used ONLY for the drift fallback.</param>
     /// <param name="focusWindow">When true, also raise the EXACT host window of the matched session to the
@@ -78,11 +82,13 @@ internal static class CdpSwitcher
 
         // ---- pass 2: the dropdown probe, serial over the shortlist, stop at first match ----------------
         var js = SwitchJs(sessionId, sessionTitle);
+        bool newLook = false;
         foreach (var cand in shortlist)
         {
             var v = await CdpClient.Eval(cand.Wv.Ws, js);
             if (v is not JsonElement el || el.ValueKind != JsonValueKind.Object) continue;
             if (!(el.TryGetProperty("claude", out var c) && c.ValueKind == JsonValueKind.True)) continue;
+            if (el.TryGetProperty("newLook", out var nl) && nl.ValueKind == JsonValueKind.True) { newLook = true; continue; }
 
             bool alreadyHere = el.TryGetProperty("already",  out var a) && a.ValueKind == JsonValueKind.True;
             bool switched    = el.TryGetProperty("switched", out var s) && s.ValueKind == JsonValueKind.True;
@@ -94,7 +100,25 @@ internal static class CdpSwitcher
             if (focusWindow) await Raise(targets, cand.Wv);
             return new(alreadyHere ? Result.AlreadyThere : Result.Switched, viaTitle);
         }
+        if (newLook && !string.IsNullOrEmpty(sessionId) && await SwitchByShell(sessionId) is { } moved)
+        {
+            if (focusWindow) await Raise(moved.Targets, moved.On.Wv);
+            return new(Result.Switched, false);
+        }
         return new(Result.NotFound, false);
+    }
+
+    /// <summary>The window holding the session switches its own chat to it (<see cref="ClientHub.OpenSession"/>, on the UI
+    /// thread it asks for), then a re-probe finds the chat showing it — the switch lands after the window answers. Null
+    /// when no shell holds the session, its window refused, or no chat shows it by the deadline.</summary>
+    private static async Task<(List<CdpClient.Target> Targets, Probe On)?> SwitchByShell(string sessionId, int deadlineMs = 3000)
+    {
+        var hub = Clients;
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (hub == null || dispatcher == null) return null;
+        var open = dispatcher.Invoke(() => hub.OpenSession(sessionId));
+        if (open == null || await open != null) return null;
+        return await FirstSidebar(p => p.Sid == sessionId, deadlineMs);
     }
 
     private static string Norm(string p) => Paths.Key(p);
@@ -141,16 +165,24 @@ internal static class CdpSwitcher
                                                        int deadlineMs = 4000)
     {
         var roots = folders.Select(Paths.Key).ToList();
+        var moved = await FirstSidebar(p =>
+            roots.Any(r => Paths.Within(Paths.Key(p.Cwd), r))
+            && (!before.TryGetValue(p.Wv.Id, out var was) || p.Sid != was), deadlineMs);
+        return moved is { } m && await Raise(m.Targets, m.On.Wv);
+    }
+
+    /// <summary>The first Claude panel <paramref name="match"/> accepts, re-probed until the deadline — a panel changes
+    /// after the call that moved it returns. Null with the port off or no match by the deadline.</summary>
+    private static async Task<(List<CdpClient.Target> Targets, Probe On)?> FirstSidebar(Func<Probe, bool> match, int deadlineMs)
+    {
         var until = DateTime.UtcNow.AddMilliseconds(deadlineMs);
         while (true)
         {
             var targets = await CdpClient.ListTargets();
-            if (targets.Count == 0) return false;
-            var moved = (await ProbeSidebars(ClaudePanels(targets))).FirstOrDefault(p =>
-                roots.Any(r => Paths.Within(Paths.Key(p.Cwd), r))
-                && (!before.TryGetValue(p.Wv.Id, out var was) || p.Sid != was));
-            if (moved != null) return await Raise(targets, moved.Wv);
-            if (DateTime.UtcNow >= until) return false;
+            if (targets.Count == 0) return null;
+            var on = (await ProbeSidebars(ClaudePanels(targets))).FirstOrDefault(match);
+            if (on != null) return (targets, on);
+            if (DateTime.UtcNow >= until) return null;
             await Task.Delay(300);
         }
     }
@@ -215,11 +247,11 @@ return{claude:true,sid:activeSid(),cwd:activeCwd()};})()";
     /// </summary>
     private static string SwitchJs(string sessionId, string title)
     {
-        return "(()=>{" + CdpJs.Frame + CdpJs.SidOf + CdpJs.TitleHit + CdpJs.Target(sessionId, title) + @"
-const hb=[...d.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Session history');
-if(!hb)return{claude:false};
-" + CdpJs.OnTarget + @"
+        return "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.TitleHit + CdpJs.Target(sessionId, title)
+             + CdpJs.OnTarget + @"
 if(onTarget)return{claude:true,already:true,via};
+const hb=[...d.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Session history');
+if(!hb)return{claude:true,newLook:true};
 hb.click();
 return new Promise(res=>setTimeout(()=>{
 const rows=[...d.querySelectorAll('button[class*=sessionItem]')];

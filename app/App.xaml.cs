@@ -133,6 +133,7 @@ public partial class App : System.Windows.Application
         _clients.HealthChanged += UpdateTrayText;   // a window entering or leaving its health error band
         _win.Clients = _clients;   // a card click asks the session's own window first
         dispatcher.Clients = _clients;   // a port-off dispatch types through the windows' shells
+        CdpSwitcher.Clients = _clients;   // a new-look chat switches through the window holding the session
         BuildTray();   // BEFORE Start(): an event queued the moment the port binds touches _tray
         _heldStopTimer.Tick += (_, _) => ReleaseHeldStops();
         _store.Changed += UpdateTrayText;   // every store mutation, not just hook events — a registry correction moves the count too
