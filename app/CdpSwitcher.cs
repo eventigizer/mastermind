@@ -133,14 +133,19 @@ internal static class CdpSwitcher
         {
             var page = PageOf(targets, chat.Wv);
             if (page is null || string.IsNullOrEmpty(page.Ws)) continue;
-            if (await CdpClient.Eval(page.Ws, ViewActionJs("Session History")) is not { ValueKind: JsonValueKind.True }) continue;
+            if (!await History(page, open: true)) continue;
             var v = await CdpClient.Eval(chat.Wv.Ws, HistoryRowJs(sessionId), timeoutMs: 8000);
             if (v is { ValueKind: JsonValueKind.Object } el && el.TryGetProperty("pressed", out var p) && p.ValueKind == JsonValueKind.True)
                 return await FirstSidebar(x => x.Wv.Id == chat.Wv.Id && x.Sid == sessionId, 3000);
-            await CdpClient.Eval(page.Ws, ViewActionJs("Hide Session History"));
+            await History(page, open: false);
         }
         return null;
     }
+
+    /// <summary>Opens or hides a new-look chat's own history through its window page's view-title action — true once
+    /// clicked, false where the chat's view shows no such action.</summary>
+    internal static async Task<bool> History(CdpClient.Target page, bool open) =>
+        await CdpClient.Eval(page.Ws, ViewActionJs(open ? "Session History" : "Hide Session History")) is { ValueKind: JsonValueKind.True };
 
     /// <summary>The window page a webview sits in — its <c>parentId</c> page target — or null.</summary>
     internal static CdpClient.Target PageOf(List<CdpClient.Target> targets, CdpClient.Target wv) =>
@@ -157,11 +162,9 @@ return false;})()";
 
     /// <summary>In a new-look chat whose history is opening: the row whose own fiber carries the id, waited for briefly,
     /// pressed in full (<see cref="CdpJs.Arm"/>).</summary>
-    private static string HistoryRowJs(string sessionId) => "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.Arm + @"
+    private static string HistoryRowJs(string sessionId) => "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.RowOf + CdpJs.Arm + @"
 const SID=" + JsonSerializer.Serialize(sessionId) + @";
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
-return (async()=>{let row=null;
-for(let i=0;i<10&&!row;i++){row=[...d.querySelectorAll('button[class*=sessionItem]')].find(b=>sidOf(b)===SID)||null;if(!row)await wait(150);}
+return (async()=>{const row=await rowSoon(SID);
 return row?{claude:true,pressed:await press(row)}:{claude:true,pressed:false};})();})()";
 
     private static string Norm(string p) => Paths.Key(p);
@@ -289,20 +292,20 @@ return{claude:true,sid:activeSid(),cwd:activeCwd()};})()";
     /// </summary>
     private static string SwitchJs(string sessionId, string title)
     {
-        return "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.TitleHit + CdpJs.Target(sessionId, title)
+        return "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.RowOf + CdpJs.TitleHit + CdpJs.Target(sessionId, title)
              + CdpJs.OnTarget + @"
 if(onTarget)return{claude:true,already:true,via};
 const hb=[...d.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Session history');
 if(!hb)return{claude:true,newLook:true};
 hb.click();
 return new Promise(res=>setTimeout(()=>{
-const rows=[...d.querySelectorAll('button[class*=sessionItem]')];
-const ids=rows.map(b=>sidOf(b));
-let row=SID?rows.find((b,i)=>ids[i]===SID):null;
+const list=rows();
+const ids=list.map(b=>sidOf(b));
+let row=SID?rowOf(SID):null;
 let how='id';
 if(!row&&ids.every(x=>!x)){
   const nm=b=>{const n=b.querySelector('[class*=sessionName]');return n?n.innerText:'';};
-  const cand=rows.filter(b=>titleHit(nm(b),TT));
+  const cand=list.filter(b=>titleHit(nm(b),TT));
   if(cand.length===1){row=cand[0];how='title';}
 }
 if(row){row.click();res({claude:true,switched:true,via:how});}

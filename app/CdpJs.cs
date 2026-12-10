@@ -81,6 +81,16 @@ if(!d)return{claude:false};
 if(!d.querySelector('[aria-label=""Message input""]'))return{claude:false};
 ";
 
+    /// <summary>Defines <c>rows()</c> — the session list's rows, the old look's dropdown or the new look's history —
+    /// <c>rowOf(id)</c>, the row whose own fiber carries the id, or null, and <c>rowSoon(id)</c>, the same waited for up to
+    /// 1.5 s while a list opens. Needs <see cref="SidOf"/>. Never a row's archive span, whose fiber carries no id on the
+    /// shown row.</summary>
+    public const string RowOf = @"
+const rows=()=>[...d.querySelectorAll('button[class*=sessionItem]')];
+const rowOf=(id)=>rows().find(b=>sidOf(b)===id)||null;
+const rowSoon=async(id)=>{for(let i=0;i<10;i++){const r=rowOf(id);if(r)return r;await new Promise(z=>setTimeout(z,150));}return null;};
+";
+
     /// <summary>Defines <c>dialogButtons()</c> — the permission dialog's action buttons, in order: their class is a
     /// lowercase <c>button_&lt;hash&gt;</c>, the icon / copy / send buttons' a capital-B one.</summary>
     public const string DialogButtons = @"

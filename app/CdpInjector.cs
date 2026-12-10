@@ -216,11 +216,11 @@ return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').tr
     public readonly record struct ArchiveOutcome(ArchiveResult Result, string SwitchedTo);
 
     /// <summary>
-    /// Archive a session through the extension's OWN row button — the session-history dropdown's
-    /// <c>title="Archive session"</c> icon — so the extension does its own bookkeeping: the archived set written
-    /// through its memento and that window's other lists refreshed. It exposes no command or URI for
-    /// it. Identity is the session id only; there is no title fallback, since a name match could put the wrong
-    /// session away.
+    /// Archive a session through the extension's OWN row button — the session list's <c>title="Archive session"</c>
+    /// icon — so the extension does its own bookkeeping: the archived set written through its memento and that
+    /// window's other lists refreshed. It exposes no command or URI for it. Identity is the session id only; there
+    /// is no title fallback, since a name match could put the wrong session away. The old look's list is the
+    /// sidebar's dropdown (<see cref="ArchiveJs"/>), the new look's the chat's own history (<see cref="ArchiveInHistory"/>).
     ///
     /// Archiving the session a sidebar is SHOWING makes the extension open a blank new session there. So when the
     /// target is the active one, the script first switches that sidebar to the first of <paramref name="neighbours"/>
@@ -237,48 +237,118 @@ return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').tr
 
         var sidebars = await CdpSwitcher.ProbeSidebars(webviews);
         var shortlist = CdpSwitcher.Shortlist(sidebars, webviews, cwd).OrderBy(p => p.Sid == sessionId ? 0 : 1).ToList();
-        var js = ArchiveJs(sessionId, neighbours ?? Array.Empty<string>());
+        var nbs = neighbours ?? Array.Empty<string>();
+        var js = ArchiveJs(sessionId, nbs);
+        var newLook = new List<CdpSwitcher.Probe>();
         foreach (var cand in shortlist)
         {
             var v = await CdpClient.Eval(cand.Wv.Ws, js, timeoutMs: 9000);
-            if (v is not JsonElement el || el.ValueKind != JsonValueKind.Object || !Flag(el, "match")) continue;
-            var to = el.TryGetProperty("switchedTo", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
-            if (Flag(el, "archived")) return new(ArchiveResult.Archived, to);
-            if (Flag(el, "switchFailed")) return new(ArchiveResult.SwitchFailed, null);
-            return new(ArchiveResult.NoButton, to);
+            if (v is not JsonElement el || el.ValueKind != JsonValueKind.Object) continue;
+            if (Flag(el, "newLook")) { newLook.Add(cand); continue; }
+            if (!Flag(el, "match")) continue;
+            return Outcome(el, null);
+        }
+        foreach (var chat in newLook)
+        {
+            if (await ArchiveInHistory(targets, chat, sessionId, nbs) is { } done) return done;
         }
         return new(ArchiveResult.NotFound, null);
     }
 
-    /// <summary>Open Session history, find the target row by session id, move the sidebar off it when it is the
-    /// active session, click the row's archive icon, close the dropdown. The icon is hover-revealed CSS
-    /// (<c>visibility:hidden</c>), which a scripted <c>click()</c> ignores.</summary>
+    /// <summary>A matched archive script's answer as an outcome — <paramref name="switchedTo"/> stands in when the answer
+    /// names no move of its own.</summary>
+    private static ArchiveOutcome Outcome(JsonElement el, string switchedTo)
+    {
+        var to = el.TryGetProperty("switchedTo", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : switchedTo;
+        var result = Flag(el, "archived") ? ArchiveResult.Archived
+                   : Flag(el, "switchFailed") ? ArchiveResult.SwitchFailed
+                   : ArchiveResult.NoButton;
+        return new(result, result == ArchiveResult.SwitchFailed ? null : to);
+    }
+
+    /// <summary>The new look's archive in one chat: its own history opened and hidden from its window page
+    /// (<see cref="CdpSwitcher.History"/>), and <see cref="HistoryArchiveJs"/> run twice when the chat shows the
+    /// target — once to move it onto a neighbour, whose row press closes the history, then, the history reopened, to
+    /// archive. Null when this chat's history does not list the session.</summary>
+    private static async Task<ArchiveOutcome?> ArchiveInHistory(List<CdpClient.Target> targets, CdpSwitcher.Probe chat,
+                                                                string sessionId, IReadOnlyList<string> neighbours)
+    {
+        ArchiveOutcome? outcome = null;
+        var page = CdpSwitcher.PageOf(targets, chat.Wv);
+        if (page is not null && !string.IsNullOrEmpty(page.Ws) && await CdpSwitcher.History(page, open: true))
+        {
+            var v = await CdpClient.Eval(chat.Wv.Ws, HistoryArchiveJs(sessionId, neighbours, move: true), timeoutMs: 9000);
+            if (v is JsonElement el && el.ValueKind == JsonValueKind.Object && Flag(el, "match"))
+            {
+                var movedTo = el.TryGetProperty("movedTo", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
+                outcome = Outcome(el, null);
+                if (movedTo != null)
+                {
+                    outcome = new(ArchiveResult.NoButton, movedTo);
+                    if (await CdpSwitcher.History(page, open: true)
+                        && await CdpClient.Eval(chat.Wv.Ws, HistoryArchiveJs(sessionId, neighbours, move: false), timeoutMs: 9000)
+                           is JsonElement again && again.ValueKind == JsonValueKind.Object && Flag(again, "match"))
+                        outcome = Outcome(again, movedTo);
+                }
+            }
+            await CdpSwitcher.History(page, open: false);
+        }
+        return outcome;
+    }
+
+    /// <summary>In a new-look chat whose history is opening: the target row by its own fiber id, waited for briefly. With
+    /// <paramref name="move"/> and the chat showing the target, a press on the first listed neighbour's row moves the
+    /// chat onto it (<c>movedTo</c>); otherwise a hover over the target row renders its archive span, still
+    /// <c>visibility:hidden</c>, which a full press then answers.</summary>
+    private static string HistoryArchiveJs(string sessionId, IReadOnlyList<string> neighbours, bool move) =>
+        "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.RowOf + CdpJs.Arm + @"
+const SID=" + JsonSerializer.Serialize(sessionId) + @";
+const NB=" + JsonSerializer.Serialize(neighbours) + @";
+const MOVE=" + (move ? "true" : "false") + @";
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+return (async()=>{const row=await rowSoon(SID);
+if(!row)return{claude:true,match:false};
+const nb=MOVE&&activeSid()===SID?NB.find(id=>rowOf(id)):null;
+if(nb){
+  let n=0;
+  if(await press(rowOf(nb)))while(activeSid()!==nb&&n<30){await wait(100);n++;}
+  return activeSid()===nb?{claude:true,match:true,movedTo:nb}:{claude:true,match:true,switchFailed:true};
+}
+await arm(row);await wait(300);
+const btn=row.querySelector('[title=""Archive session""]');
+const archived=btn?await press(btn):false;
+if(archived)await wait(300);
+return{claude:true,match:true,archived};
+})();})()";
+
+    /// <summary>The old look: open Session history, find the target row by session id, move the sidebar off it when it
+    /// is the active session, click the row's archive icon, close the dropdown. The icon is hover-revealed CSS
+    /// (<c>visibility:hidden</c>), which a scripted <c>click()</c> ignores. A Claude chat with no dropdown answers
+    /// <c>newLook</c>.</summary>
     private static string ArchiveJs(string sessionId, IReadOnlyList<string> neighbours)
     {
-        return "(()=>{" + CdpJs.Frame + CdpJs.SidOf + @"
+        return "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.RowOf + @"
 const SID=" + JsonSerializer.Serialize(sessionId) + @";
 const NB=" + JsonSerializer.Serialize(neighbours) + @";
 const hb=[...d.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Session history');
-if(!hb)return{claude:false};
+if(!hb)return{claude:true,newLook:true};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-const rows=()=>[...d.querySelectorAll('button[class*=sessionItem]')];
-const open=async()=>{if(!rows().length){hb.click();await wait(250);}return rows();};
+const open=async()=>{if(!rows().length){hb.click();await wait(250);}};
 const close=()=>{if(rows().length)hb.click();};
-const rowOf=(list,id)=>list.find(b=>sidOf(b)===id);
 return (async()=>{
-let list=await open();
-let row=rowOf(list,SID);
+await open();
+let row=rowOf(SID);
 if(!row){close();return{claude:true,match:false};}
 let switchedTo=null;
 if(activeSid()===SID){
-  const nb=NB.find(id=>rowOf(list,id));
+  const nb=NB.find(id=>rowOf(id));
   if(nb){
-    rowOf(list,nb).click();
+    rowOf(nb).click();
     let n=0;while(activeSid()!==nb&&n<30){await wait(100);n++;}
     if(activeSid()!==nb){close();return{claude:true,match:true,switchFailed:true};}
     switchedTo=nb;
-    list=await open();
-    row=rowOf(list,SID);
+    await open();
+    row=rowOf(SID);
     if(!row){close();return{claude:true,match:true,archived:false,switchedTo};}
   }
 }
