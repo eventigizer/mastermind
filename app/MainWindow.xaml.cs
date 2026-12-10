@@ -863,7 +863,7 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// The card's archive: put the session away through the extension's own archive (<see cref="CdpInjector.TryArchive"/>),
-    /// then stop its process, which archiving alone leaves running. Two-click guarded (<see cref="ArmOrFire"/>).
+    /// then stop its process unless the extension ended it. Two-click guarded (<see cref="ArmOrFire"/>).
     /// All or nothing on idleness — the card's status can lag, so the click re-checks the registry's busy / waiting
     /// state and the reaper's transcript test, and a busy session is neither archived nor stopped. Neighbour titles
     /// are captured here, on the UI thread, for the log line.
@@ -895,9 +895,10 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Off-thread body of <see cref="Archive_Click"/>. The kill waits until the archive is readable in
-    /// <c>state.vscdb</c> and then runs the reaper's own guards (<see cref="LiveSessions.StillTrashed"/>, a last
-    /// <see cref="Sessions.LooksWorking"/>, <see cref="IProcesses.KillClaude"/>), so a session the extension did not
-    /// archive is never killed. A hard kill fires no SessionEnd, so its cleanup runs here, as in the reaper.</summary>
+    /// <c>state.vscdb</c> and for the extension to end the process itself, then runs the reaper's own guards
+    /// (<see cref="LiveSessions.StillTrashed"/>, a last <see cref="Sessions.LooksWorking"/>,
+    /// <see cref="IProcesses.KillClaude"/>), so a session the extension did not archive is never killed. A hard kill
+    /// fires no SessionEnd, so its cleanup runs here, as in the reaper.</summary>
     private static async Task<(bool Archived, LogKind Kind, string Note, string Why, string Next)> ArchiveAndStop(
         string sid, string cwd, List<string> neighbours, Dictionary<string, string> names)
     {
@@ -923,13 +924,18 @@ public partial class MainWindow : Window
         string moved = o.SwitchedTo is null ? "" : $" · sidebar moved to {names.GetValueOrDefault(o.SwitchedTo, "another session")}";
         if (held is not { } h) return (true, LogKind.Info, "archived" + moved, null, null);
 
+        // The extension ends an idle archived session's process itself, pruning its registry file on the way out — the
+        // kill waits for that and runs only on a process still registered.
+        bool Ended() => !System.IO.File.Exists(h.FilePath) || !Platform.Processes.IsAlive(h.Pid);
         HashSet<string> hidden = new();
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < 20 && !hidden.Contains(sid) && !Ended(); i++)
         {
+            if (i > 0) await Task.Delay(250);
             try { hidden = VsCodeState.HiddenSessionIdsAny(); } catch { }
-            if (hidden.Contains(sid)) break;
-            await Task.Delay(250);
         }
+        for (int i = 0; i < 20 && !Ended(); i++) await Task.Delay(250);
+        if (Ended())
+            return (true, LogKind.Info, "archived · VS Code ended its process" + moved, null, null);
         if (!LiveSessions.StillTrashed(h.Pid, h.FilePath, hidden))
             return (true, LogKind.Warn, "archived, not on disk yet — process left running (Reap background agents stops it)" + moved,
                 "The archive had not reached VS Code's state file in time, so the process was left running rather than stop a session VS Code may still show.",

@@ -8,7 +8,7 @@ namespace Mastermind;
 /// <summary>One monitored checkout from the manifest: its root path plus the prompt-routing token it
 /// DECLARES — the {SRC}to{DST} filename token that resolves to this project by exact match (see
 /// <see cref="PromptRoute.DestRoot"/>). Declared per checkout so two projects of the same class (two
-/// per-event mobile apps) can never capture each other's prompts.</summary>
+/// per-event app checkouts) can never capture each other's prompts.</summary>
 internal sealed class ProjectEntry
 {
     [JsonPropertyName("root")]   public string Root   { get; set; } = "";

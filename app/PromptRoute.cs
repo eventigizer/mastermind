@@ -5,7 +5,7 @@ namespace Mastermind;
 
 /// <summary>Parses a cross-agent handoff filename ({SRC}to{DST}__scope__topic.md) and resolves the DST token
 /// against the per-project tokens of the merged project list (ProjectList — the manifest plus config). Resolution is
-/// an EXACT token match — no leaf-name heuristics — so two checkouts of the same class (two per-event mobile
+/// an EXACT token match — no leaf-name heuristics — so two checkouts of the same class (two per-event
 /// apps) can never capture each other's prompts; an undeclared token stays unresolved and the caller flags it
 /// (UNKNOWN DEST), never guesses. SRC is display-only; DST drives routing.</summary>
 internal static class PromptRoute
