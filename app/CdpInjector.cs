@@ -73,7 +73,7 @@ internal static class CdpInjector
     {
         var tx = JsonSerializer.Serialize(text);
         var ap = appendable ? "true" : "false";
-        return "(()=>{" + CdpJs.Frame + CdpJs.SidOf + CdpJs.TitleHit + CdpJs.Target(sessionId, title)
+        return "(()=>{" + CdpJs.Frame + CdpJs.SidOf + CdpJs.TitleHit + CdpJs.Compose + CdpJs.Target(sessionId, title)
              + CdpJs.OnTarget + @"
 if(!onTarget)return{match:false};
 const inp=d.querySelector('[aria-label=""Message input""]');
@@ -81,24 +81,17 @@ if(!inp)return{match:true,sent:false};
 const APPEND=" + ap + @";
 const cur=((inp.innerText||inp.textContent||'').trim());
 if(cur&&!APPEND)return{match:true,sent:false,draft:true};
-inp.focus();
-const sel=d.getSelection();const r=d.createRange();r.selectNodeContents(inp);
-if(cur)r.collapse(false);   // draft present: caret to END (keep it) — else the selection replaces leftovers
-sel.removeAllRanges();sel.addRange(r);
-d.execCommand('insertText',false,(cur?'\n':'')+" + tx + @");
-return new Promise(res=>setTimeout(()=>{
-const btn=d.querySelector('button[class*=sendButton]');
-if(btn&&!btn.disabled){btn.click();res({match:true,sent:true});}
-else{inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}));res({match:true,sent:true});}
-},140));})()";
+typeIn(inp," + tx + @");
+return new Promise(res=>setTimeout(()=>{submit(inp);res({match:true,sent:true});},140));})()";
     }
 
     // ----- new-session dispatch ----------------------------------------------
     public enum CreateResult { PortOff, Sent, NotReached, NoComposer }
 
     /// <summary>Create a NEW conversation in the DEST project's sidebar and submit the command. Matches the dest
-    /// sidebar by its current session's CWD (a new session has no id), clicks the New-session button, waits
-    /// for the fresh composer, then injects+sends. Iterates webviews but ACTS on exactly one — the dest
+    /// sidebar by its current session's CWD (a new session has no id), opens a new session there — the old look's
+    /// New-session button, else the new look's <c>New Session</c> view-title action (<see cref="CreateInNewLook"/>) —
+    /// waits for the fresh composer, then injects+sends. Iterates webviews but ACTS on exactly one — the dest
     /// match. Best-effort: port off → PortOff; no attachable dest sidebar → NotReached (caller surfaces a retry).</summary>
     public static async Task<(CreateResult result, string sid)> TryCreateAndSend(string destKey, string commandText)
     {
@@ -113,11 +106,12 @@ else{inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',key
         {
             var v = await CdpClient.Eval(wv.Ws, js, timeoutMs: 8000);
             if (v is not JsonElement el || el.ValueKind != JsonValueKind.Object) continue;
-            if (!(el.TryGetProperty("match", out var m) && m.ValueKind == JsonValueKind.True)) continue;   // not the dest sidebar
-            if (el.TryGetProperty("sent", out var s) && s.ValueKind == JsonValueKind.True)
+            if (!Flag(el, "match")) continue;   // not the dest sidebar
+            var done = Flag(el, "newLook") ? await CreateInNewLook(targets, wv, el, commandText) : el;
+            if (done is JsonElement hit && Flag(hit, "sent"))
             {
                 // The JS polls the new session's id back out after send (may be null if it never landed in the cap).
-                var sid = el.TryGetProperty("sid", out var sidEl) && sidEl.ValueKind == JsonValueKind.String ? sidEl.GetString() : null;
+                var sid = Json.Str(hit, "sid", null);
                 return (CreateResult.Sent, sid);
             }
             return (CreateResult.NoComposer, null);   // matched dest, but the fresh composer never came up
@@ -125,9 +119,21 @@ else{inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',key
         return (CreateResult.NotReached, null);   // dest sidebar not attachable in any webview
     }
 
+    /// <summary>A dest chat with no New-session button: its window page's <c>New Session</c> view-title action opens the
+    /// new session in the chat, which then waits for it and sends as <see cref="CreateJs"/> does. Null where the page or
+    /// the action is missing — the new look's anchor, or the old look's button drifted away.</summary>
+    private static async Task<JsonElement?> CreateInNewLook(List<CdpClient.Target> targets, CdpClient.Target wv,
+                                                            JsonElement probe, string text)
+    {
+        var page = CdpSwitcher.PageOf(targets, wv);
+        var before = Json.Str(probe, "before", null);
+        return page is not null && !string.IsNullOrEmpty(page.Ws) && await CdpSwitcher.ViewAction(page, "New Session")
+            ? await CdpClient.Eval(wv.Ws, FreshSendJs(before, text), timeoutMs: 8000)
+            : null;
+    }
+
     private static string CreateJs(string destKey, string text)
     {
-        var tx = JsonSerializer.Serialize(text);
         var dk = JsonSerializer.Serialize(destKey);
         return "(()=>{" + CdpJs.Frame + CdpJs.SidOf + CdpJs.ActiveCwd + @"
 const norm=s=>(s||'').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
@@ -137,10 +143,24 @@ const DK=" + dk + @";
 // (finding H). A session-less sidebar yields '' which never matches — no click, no spray.
 const c0=norm(activeCwd());
 if(!(c0===DK||c0.startsWith(DK+'/')))return{match:false};
-const nb=[...d.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='New session');
-if(!nb)return{match:true,sent:false};   // dest matched but the New-session anchor is gone (selector drift)
 const before=activeSid();   // the dest session showing right now — the fresh session must differ from this
+const nb=[...d.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='New session');
+if(!nb)return{match:true,newLook:true,before};   // the new look opens it from the window page (CreateInNewLook)
 nb.click();
+" + FreshSend(text) + "})()";
+    }
+
+    /// <summary>The dest chat after the new look's <c>New Session</c> press: <see cref="FreshSend"/> against the session
+    /// it showed before the press.</summary>
+    private static string FreshSendJs(string before, string text) =>
+        "(()=>{" + CdpJs.Frame + CdpJs.SidOf + "const before=" + JsonSerializer.Serialize(before) + ";" + FreshSend(text) + "})()";
+
+    /// <summary>The wait-and-send both looks share once a new session's press is made — needs <c>d</c>,
+    /// <c>activeSid()</c> and <c>before</c>, the session the chat showed before the press.</summary>
+    private static string FreshSend(string text)
+    {
+        var tx = JsonSerializer.Serialize(text);
+        return CdpJs.Compose + @"
 // Wait for the NEW session, not just an empty composer: an idle/finished OLD session already has an empty
 // composer, so `empty` alone injects into the wrong conversation before createSession() swaps the DOM (finding
 // B). Discriminator (verified live on 2.1.215): a new session shows activeSid()===null for a transient
@@ -155,12 +175,8 @@ return new Promise(res=>{let n=0;const iv=setInterval(()=>{
   const fresh=cur===null||(before!==null&&cur!==before);   // new empty session: null, or a different id than before
   const empty=inp&&!((inp.innerText||inp.textContent||'').trim());
   if(inp&&empty&&fresh){clearInterval(iv);
-    inp.focus();
-    const sel=d.getSelection();const r=d.createRange();r.selectNodeContents(inp);sel.removeAllRanges();sel.addRange(r);
-    d.execCommand('insertText',false," + tx + @");
-    setTimeout(()=>{const btn=d.querySelector('button[class*=sendButton]');
-      if(btn&&!btn.disabled){btn.click();}
-      else{inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}));}
+    typeIn(inp," + tx + @");
+    setTimeout(()=>{submit(inp);
       // The new session self-assigns its id within ~1.65s of mounting; poll activeSid() until it lands so the
       // owner map records the REAL id (not the transient null). Bounded — resolve sent regardless after the cap.
       let m=0;const iv2=setInterval(()=>{m++;const nsid=activeSid();
@@ -169,7 +185,7 @@ return new Promise(res=>{let n=0;const iv=setInterval(()=>{
       },120);},140);
     return;}
   if(n>30){clearInterval(iv);res({match:true,sent:false});}   // ~4.5s cap → NoComposer (dest matched, new session never mounted)
-},150);});})()";
+},150);});";
     }
 
     // ----- #5 per-prompt allow / deny ----------------------------------------
@@ -259,7 +275,7 @@ return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').tr
     /// names no move of its own.</summary>
     private static ArchiveOutcome Outcome(JsonElement el, string switchedTo)
     {
-        var to = el.TryGetProperty("switchedTo", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : switchedTo;
+        var to = Json.Str(el, "switchedTo", switchedTo);
         var result = Flag(el, "archived") ? ArchiveResult.Archived
                    : Flag(el, "switchFailed") ? ArchiveResult.SwitchFailed
                    : ArchiveResult.NoButton;
@@ -280,7 +296,7 @@ return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').tr
             var v = await CdpClient.Eval(chat.Wv.Ws, HistoryArchiveJs(sessionId, neighbours, move: true), timeoutMs: 9000);
             if (v is JsonElement el && el.ValueKind == JsonValueKind.Object && Flag(el, "match"))
             {
-                var movedTo = el.TryGetProperty("movedTo", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
+                var movedTo = Json.Str(el, "movedTo", null);
                 outcome = Outcome(el, null);
                 if (movedTo != null)
                 {

@@ -272,7 +272,7 @@ internal static class HealthReader
     private static async Task<string> IsolateOf(string ws)
     {
         var r = await CdpClient.Send(ws, "Runtime.getIsolateId", new { });
-        return r is JsonElement e && e.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null;
+        return r is JsonElement e ? Json.Str(e, "id", null) : null;
     }
 
     /// <summary>A probed panel's window, 0 for none: its session's own <c>claude.exe</c>, under that window's host, off

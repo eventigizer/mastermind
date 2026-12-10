@@ -91,6 +91,18 @@ const rowOf=(id)=>rows().find(b=>sidOf(b)===id)||null;
 const rowSoon=async(id)=>{for(let i=0;i<10;i++){const r=rowOf(id);if(r)return r;await new Promise(z=>setTimeout(z,150));}return null;};
 ";
 
+    /// <summary>Defines <c>typeIn(inp, text)</c> — the text inserted through <c>insertText</c>, the editor's real input
+    /// events, after a draft already in the composer (caret to its end, a newline between), never over it — and
+    /// <c>submit(inp)</c>: the send button, else an Enter keydown.</summary>
+    public const string Compose = @"
+const typeIn=(inp,text)=>{const cur=((inp.innerText||inp.textContent||'').trim());inp.focus();
+const sel=d.getSelection();const r=d.createRange();r.selectNodeContents(inp);if(cur)r.collapse(false);
+sel.removeAllRanges();sel.addRange(r);d.execCommand('insertText',false,(cur?'\n':'')+text);};
+const submit=(inp)=>{const btn=d.querySelector('button[class*=sendButton]');
+if(btn&&!btn.disabled)btn.click();
+else inp.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true}));};
+";
+
     /// <summary>Defines <c>dialogButtons()</c> — the permission dialog's action buttons, in order: their class is a
     /// lowercase <c>button_&lt;hash&gt;</c>, the icon / copy / send buttons' a capital-B one.</summary>
     public const string DialogButtons = @"

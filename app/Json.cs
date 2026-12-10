@@ -25,9 +25,9 @@ internal static class Json
     /// <summary>How a settings file parses — JSON with comments and trailing commas.</summary>
     public static readonly JsonDocumentOptions Jsonc = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
-    /// <summary>String value of property <paramref name="key"/>, or "" if missing / not a string.</summary>
-    public static string Str(JsonElement o, string key) =>
-        o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+    /// <summary>String value of property <paramref name="key"/>, or <paramref name="def"/> if missing / not a string.</summary>
+    public static string Str(JsonElement o, string key, string def = "") =>
+        o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? def : def;
 
     /// <summary>Int64 value of property <paramref name="key"/>, or 0 if missing / not a number.</summary>
     public static long Long(JsonElement o, string key) =>

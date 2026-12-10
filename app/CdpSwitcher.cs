@@ -145,16 +145,21 @@ internal static class CdpSwitcher
     /// <summary>Opens or hides a new-look chat's own history through its window page's view-title action — true once
     /// clicked, false where the chat's view shows no such action.</summary>
     internal static async Task<bool> History(CdpClient.Target page, bool open) =>
-        await CdpClient.Eval(page.Ws, ViewActionJs(open ? "Session History" : "Hide Session History")) is { ValueKind: JsonValueKind.True };
+        await ViewAction(page, open ? "Session History" : "Hide Session History");
+
+    /// <summary>Presses the Claude chat's view-title action named <paramref name="label"/> on its window page
+    /// (<see cref="ViewActionJs"/>) — true once clicked, false where the chat's view shows no such action.</summary>
+    internal static async Task<bool> ViewAction(CdpClient.Target page, string label) =>
+        await CdpClient.Eval(page.Ws, ViewActionJs(label)) is { ValueKind: JsonValueKind.True };
 
     /// <summary>The window page a webview sits in — its <c>parentId</c> page target — or null.</summary>
     internal static CdpClient.Target PageOf(List<CdpClient.Target> targets, CdpClient.Target wv) =>
         string.IsNullOrEmpty(wv.ParentId) ? null : targets.FirstOrDefault(t => t.Id == wv.ParentId && t.Type == "page");
 
     /// <summary>Clicks the Claude chat's view-title action named <paramref name="label"/> on its window's page — the new
-    /// look's <c>Session History</c> and <c>Hide Session History</c> sit in the workbench, outside the chat's frame.
-    /// True once clicked; false where the chat's view shows no such action.</summary>
-    internal static string ViewActionJs(string label) => @"(()=>{const L=" + JsonSerializer.Serialize(label) + @";
+    /// look's <c>Session History</c>, <c>Hide Session History</c> and <c>New Session</c> sit in the workbench, outside the
+    /// chat's frame. True once clicked; false where the chat's view shows no such action.</summary>
+    private static string ViewActionJs(string label) => @"(()=>{const L=" + JsonSerializer.Serialize(label) + @";
 for(const id of ['workbench.parts.auxiliarybar','workbench.parts.sidebar']){const p=document.getElementById(id);if(!p)continue;
 const a=[...p.querySelectorAll('.actions-container [aria-label]')].find(x=>{const v=x.getAttribute('aria-label')||'';return v===L||v.startsWith(L+' (');});
 if(a){a.click();return true;}}
@@ -185,8 +190,7 @@ return row?{claude:true,pressed:await press(row)}:{claude:true,pressed:false};})
             var v = await CdpClient.Eval(wv.Ws, ProbeJs);
             if (v is not JsonElement el || el.ValueKind != JsonValueKind.Object) return null;
             if (!(el.TryGetProperty("claude", out var c) && c.ValueKind == JsonValueKind.True)) return null;
-            string S(string k) => el.TryGetProperty(k, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
-            return new Probe(wv, S("sid"), S("cwd"));
+            return new Probe(wv, Json.Str(el, "sid", null), Json.Str(el, "cwd", null));
         }));
         return probed.Where(p => p != null).ToList();
     }
