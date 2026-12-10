@@ -771,7 +771,8 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Reap TRASHED-but-still-running Claude agents whose turn has ended / gone idle (working ones are spared
-    /// — see <see cref="Sessions.LooksWorking"/>). Kill-only — transcripts kept, so a reaped session still
+    /// — see <see cref="Sessions.LooksWorking"/> — and so is one whose last turn before the archive ended holding
+    /// background work, its remembered status <c>StopWaiting</c>). Kill-only — transcripts kept, so a reaped session still
     /// opens if un-trashed. Writes no state.vscdb, so it runs with VS Code open. Reaped sessions are hidden
     /// (no cards) — the confirm dialog + log + status line are the feedback. Invoked from the tray menu.
     /// </summary>
@@ -781,10 +782,16 @@ public partial class MainWindow : Window
         Task.Run(() =>
         {
             var reap = new List<(int Pid, string SessionId, string Cwd, string FilePath)>();
-            int spared = 0;
+            int spared = 0, holding = 0;
             foreach (var t in LiveSessions.HiddenLive())
-                if (Sessions.LooksWorking(t.SessionId, t.Cwd)) spared++; else reap.Add(t);
-            return (reap, spared);
+            {
+                // Its last turn before the archive ended holding background tasks or crons — the registry and the
+                // transcript both read that as idle, and the extension keeps such a session running on purpose.
+                if (StatusCache.Get(t.SessionId) == nameof(RawKind.StopWaiting)) holding++;
+                else if (Sessions.LooksWorking(t.SessionId, t.Cwd)) spared++;
+                else reap.Add(t);
+            }
+            return (reap, spared, holding);
         }).ContinueWith(scan =>
         {
             Dispatcher.Invoke(() =>
@@ -795,17 +802,19 @@ public partial class MainWindow : Window
                     _log.Add(LogKind.Warn, "reap scan failed: " + scan.Exception?.GetBaseException().Message);
                     return;
                 }
-                var (reap, spared) = scan.Result;
+                var (reap, spared, holding) = scan.Result;
+                string sparedNote = (spared > 0 ? $"\n\n{spared} still-working trashed agent(s) will be SPARED." : "")
+                    + (holding > 0 ? $"\n\n{holding} trashed agent(s) holding background work (shells, monitors, scheduled tasks) will be SPARED." : "");
                 if (reap.Count == 0)
                 {
                     MastermindDialog.Notice(this, "Mastermind — reap background agents",
-                        spared > 0
-                            ? $"Nothing idle to reap — {spared} trashed agent(s) are still working and were spared."
+                        spared + holding > 0
+                            ? "Nothing idle to reap." + sparedNote
                             : "No trashed-but-running Claude agents to reap.");
                     return;
                 }
                 var msg = $"Kill {reap.Count} idle/finished trashed Claude agent(s)?"
-                        + (spared > 0 ? $"\n\n{spared} still-working trashed agent(s) will be SPARED." : "")
+                        + sparedNote
                         + "\n\nTheir processes (and the RAM they hold) are freed now. Session history is KEPT — "
                         + "a reaped session still opens if you un-trash it.";
                 if (MastermindDialog.Ask(this, "Mastermind — reap background agents", msg, "Reap")) KillReaped(reap);
