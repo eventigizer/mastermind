@@ -126,7 +126,7 @@ internal static class Sessions
                     using var doc = JsonDocument.Parse(line);
                     var root = doc.RootElement;
                     if (root.TryGetProperty("type", out var type) && type.GetString() == "user"
-                        && !(root.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True))
+                        && !Json.Flag(root, "isMeta"))
                         return true;
                 }
                 catch { /* a line mid-write */ }
@@ -404,7 +404,7 @@ internal static class Sessions
         {
             using var doc = JsonDocument.Parse(line);
             var r = doc.RootElement;
-            if (r.TryGetProperty("isCompactSummary", out var f) && f.ValueKind == JsonValueKind.True) return true;
+            if (Json.Flag(r, "isCompactSummary")) return true;
             return r.TryGetProperty("subtype", out var st) && st.ValueKind == JsonValueKind.String
                 && st.GetString() == "compact_boundary";
         }

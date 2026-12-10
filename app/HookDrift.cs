@@ -172,6 +172,6 @@ internal static class HookDrift
         if (type != "command" || Path.GetFileNameWithoutExtension(Json.Str(h, "command")) != "curl") return null;
         if (!h.TryGetProperty("args", out var args) || args.ValueKind != JsonValueKind.Array
             || !args.EnumerateArray().Any(x => x.ValueKind == JsonValueKind.String && x.GetString() == url)) return null;
-        return h.TryGetProperty("async", out var bg) && bg.ValueKind == JsonValueKind.True ? Kind.Background : Kind.Plain;
+        return Json.Flag(h, "async") ? Kind.Background : Kind.Plain;
     }
 }

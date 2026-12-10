@@ -563,7 +563,7 @@ internal sealed class ClientHub
         {
             case "hello":
                 c.HostPid = Json.Int(m["hostPid"]);
-                c.Folders = Strings(m["folders"]);
+                c.Folders = Json.Strings(m["folders"]);
                 c.Version = Json.Str(m["version"]);
                 c.Env = ReadEnv(m["env"]);
                 c.HealthOn = Json.True(m["health"]);   // absent (an older shell or a probe) reads as off until a health.switch
@@ -581,7 +581,7 @@ internal sealed class ClientHub
                 if (IsLocal(c)) WindowConnected?.Invoke(c.HostPid, c.Folders.ToList(), WindowName(c));
                 break;
             case "folders":
-                c.Folders = Strings(m["folders"]);
+                c.Folders = Json.Strings(m["folders"]);
                 EditorIdentities.Folders(c.HostPid, c.Folders);
                 SendWatched(c);
                 break;
@@ -771,9 +771,6 @@ internal sealed class ClientHub
                 });
         return new JsonObject { ["type"] = "needs", ["count"] = items.Count, ["items"] = items };
     }
-
-    private static List<string> Strings(JsonNode n) =>
-        n is JsonArray a ? a.Select(x => Json.Str(x)).Where(s => s.Length > 0).ToList() : new List<string>();
 
     private static Dictionary<string, string> ReadEnv(JsonNode n)
     {

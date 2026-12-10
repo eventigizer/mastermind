@@ -29,6 +29,20 @@ internal static class Json
     public static string Str(JsonElement o, string key, string def = "") =>
         o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? def : def;
 
+    /// <summary>True only when property <paramref name="key"/> is the literal true.</summary>
+    public static bool Flag(JsonElement o, string key) =>
+        o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.True;
+
+    /// <summary>An array's non-empty strings, or none when it is not an array.</summary>
+    public static List<string> Strings(JsonElement a) =>
+        a.ValueKind == JsonValueKind.Array
+            ? a.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").Where(s => s.Length > 0).ToList()
+            : new List<string>();
+
+    /// <summary>A JsonNode array's non-empty strings, or none when it is not an array.</summary>
+    public static List<string> Strings(JsonNode n) =>
+        n is JsonArray a ? a.Select(x => Str(x)).Where(s => s.Length > 0).ToList() : new List<string>();
+
     /// <summary>Int64 value of property <paramref name="key"/>, or 0 if missing / not a number.</summary>
     public static long Long(JsonElement o, string key) =>
         o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;

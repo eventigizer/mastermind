@@ -18,7 +18,7 @@ namespace Mastermind;
 /// without warning; when it does, id matching returns nothing and every CDP action would silently no-op. So we
 /// fall back to matching by title, but ONLY when the id path yielded nothing at all (genuine drift) — never as
 /// a "couldn't find that id, guess by name" path, which would let an action land on the wrong session. Callers
-/// surface the fallback loudly in the activity log; <see cref="SelectorSelfCheck"/> checks the anchor at startup.
+/// surface the fallback loudly in the activity log; <see cref="SelectorSelfCheck"/> checks the anchor at startup and after each window connects.
 /// </summary>
 internal static class CdpJs
 {
@@ -79,6 +79,12 @@ if(!d)return{claude:false};
     /// look and through a permission dialog; the new look's Sessions view and a markdown preview carry none.</summary>
     public const string Chat = @"
 if(!d.querySelector('[aria-label=""Message input""]'))return{claude:false};
+";
+
+    /// <summary>Defines <c>byLabel(label)</c> — the frame's button whose <c>aria-label</c> is exactly <c>label</c>, or
+    /// null. The old look's <c>Session history</c> and <c>New session</c> are such buttons; the new look has neither.</summary>
+    public const string ByLabel = @"
+const byLabel=l=>[...d.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===l)||null;
 ";
 
     /// <summary>Defines <c>rows()</c> — the session list's rows, the old look's dropdown or the new look's history —

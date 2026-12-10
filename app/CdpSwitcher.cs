@@ -87,11 +87,11 @@ internal static class CdpSwitcher
         {
             var v = await CdpClient.Eval(cand.Wv.Ws, js);
             if (v is not JsonElement el || el.ValueKind != JsonValueKind.Object) continue;
-            if (!(el.TryGetProperty("claude", out var c) && c.ValueKind == JsonValueKind.True)) continue;
-            if (el.TryGetProperty("newLook", out var nl) && nl.ValueKind == JsonValueKind.True) { newLook.Add(cand); continue; }
+            if (!Json.Flag(el, "claude")) continue;
+            if (Json.Flag(el, "newLook")) { newLook.Add(cand); continue; }
 
-            bool alreadyHere = el.TryGetProperty("already",  out var a) && a.ValueKind == JsonValueKind.True;
-            bool switched    = el.TryGetProperty("switched", out var s) && s.ValueKind == JsonValueKind.True;
+            bool alreadyHere = Json.Flag(el, "already");
+            bool switched    = Json.Flag(el, "switched");
             if (!alreadyHere && !switched) continue;   // a Claude sidebar, but NOT this session — keep looking
 
             bool viaTitle = el.TryGetProperty("via", out var vi) && vi.ValueKind == JsonValueKind.String
@@ -135,7 +135,7 @@ internal static class CdpSwitcher
             if (page is null || string.IsNullOrEmpty(page.Ws)) continue;
             if (!await History(page, open: true)) continue;
             var v = await CdpClient.Eval(chat.Wv.Ws, HistoryRowJs(sessionId), timeoutMs: 8000);
-            if (v is { ValueKind: JsonValueKind.Object } el && el.TryGetProperty("pressed", out var p) && p.ValueKind == JsonValueKind.True)
+            if (v is { ValueKind: JsonValueKind.Object } el && Json.Flag(el, "pressed"))
                 return await FirstSidebar(x => x.Wv.Id == chat.Wv.Id && x.Sid == sessionId, 3000);
             await History(page, open: false);
         }
@@ -152,6 +152,12 @@ internal static class CdpSwitcher
     internal static async Task<bool> ViewAction(CdpClient.Target page, string label) =>
         await CdpClient.Eval(page.Ws, ViewActionJs(label)) is { ValueKind: JsonValueKind.True };
 
+    /// <summary>Which of <paramref name="labels"/> the Claude chat's view title shows on its window page, read without a
+    /// click — the selector check's new-look anchors. Empty where the page answers nothing.</summary>
+    internal static async Task<List<string>> ViewActionsShown(CdpClient.Target page, IReadOnlyList<string> labels) =>
+        await CdpClient.Eval(page.Ws, "(()=>{" + ViewActionFind + "return " + JsonSerializer.Serialize(labels) + ".filter(L=>find(L));})()")
+            is JsonElement shown ? Json.Strings(shown) : new();
+
     /// <summary>The window page a webview sits in — its <c>parentId</c> page target — or null.</summary>
     internal static CdpClient.Target PageOf(List<CdpClient.Target> targets, CdpClient.Target wv) =>
         string.IsNullOrEmpty(wv.ParentId) ? null : targets.FirstOrDefault(t => t.Id == wv.ParentId && t.Type == "page");
@@ -159,11 +165,18 @@ internal static class CdpSwitcher
     /// <summary>Clicks the Claude chat's view-title action named <paramref name="label"/> on its window's page — the new
     /// look's <c>Session History</c>, <c>Hide Session History</c> and <c>New Session</c> sit in the workbench, outside the
     /// chat's frame. True once clicked; false where the chat's view shows no such action.</summary>
-    private static string ViewActionJs(string label) => @"(()=>{const L=" + JsonSerializer.Serialize(label) + @";
-for(const id of ['workbench.parts.auxiliarybar','workbench.parts.sidebar']){const p=document.getElementById(id);if(!p)continue;
-const a=[...p.querySelectorAll('.actions-container [aria-label]')].find(x=>{const v=x.getAttribute('aria-label')||'';return v===L||v.startsWith(L+' (');});
-if(a){a.click();return true;}}
+    private static string ViewActionJs(string label) => "(()=>{" + ViewActionFind + "const a=find(" + JsonSerializer.Serialize(label) + @");
+if(a){a.click();return true;}
 return false;})()";
+
+    /// <summary>Defines <c>find(label)</c> on a window page — the view-title action whose label is <c>label</c>, a
+    /// keybinding suffix allowed, in the secondary side bar then the side bar, or null.</summary>
+    private const string ViewActionFind = @"
+const find=L=>{for(const id of ['workbench.parts.auxiliarybar','workbench.parts.sidebar']){const p=document.getElementById(id);if(!p)continue;
+const a=[...p.querySelectorAll('.actions-container [aria-label]')].find(x=>{const v=x.getAttribute('aria-label')||'';return v===L||v.startsWith(L+' (');});
+if(a)return a;}
+return null;};
+";
 
     /// <summary>In a new-look chat whose history is opening: the row whose own fiber carries the id, waited for briefly,
     /// pressed in full (<see cref="CdpJs.Arm"/>).</summary>
@@ -189,7 +202,7 @@ return row?{claude:true,pressed:await press(row)}:{claude:true,pressed:false};})
         {
             var v = await CdpClient.Eval(wv.Ws, ProbeJs);
             if (v is not JsonElement el || el.ValueKind != JsonValueKind.Object) return null;
-            if (!(el.TryGetProperty("claude", out var c) && c.ValueKind == JsonValueKind.True)) return null;
+            if (!Json.Flag(el, "claude")) return null;
             return new Probe(wv, Json.Str(el, "sid", null), Json.Str(el, "cwd", null));
         }));
         return probed.Where(p => p != null).ToList();
@@ -296,10 +309,10 @@ return{claude:true,sid:activeSid(),cwd:activeCwd()};})()";
     /// </summary>
     private static string SwitchJs(string sessionId, string title)
     {
-        return "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.RowOf + CdpJs.TitleHit + CdpJs.Target(sessionId, title)
-             + CdpJs.OnTarget + @"
+        return "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.RowOf + CdpJs.TitleHit + CdpJs.ByLabel
+             + CdpJs.Target(sessionId, title) + CdpJs.OnTarget + @"
 if(onTarget)return{claude:true,already:true,via};
-const hb=[...d.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Session history');
+const hb=byLabel('Session history');
 if(!hb)return{claude:true,newLook:true};
 hb.click();
 return new Promise(res=>setTimeout(()=>{

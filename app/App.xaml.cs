@@ -39,6 +39,10 @@ public partial class App : System.Windows.Application
     private readonly HookSymptom _symptom = new();   // the hooks-aren't-arriving warning
     private readonly WindowCheck _windowCheck = new();   // the open-window check
     private string _driftSeen;                        // the hook check's last findings — logged only on a change
+    private string _selectorsSeen;                    // the selector check's last findings — logged only on a change
+    // How long a connecting window is given before the selector check reads it: its Claude panel renders after its
+    // shell's hello, and a window reloading into the other look is read only once that panel is back.
+    private static readonly TimeSpan SelectorSettle = TimeSpan.FromSeconds(15);
     // A tool ping this soon after the turn's Stop is that turn's last one arriving late — every event rides its own curl.
     private static readonly TimeSpan LateTool = TimeSpan.FromSeconds(3);
 
@@ -173,8 +177,9 @@ public partial class App : System.Windows.Application
     /// <summary>
     /// Don't-go-blind guards (#6/#7): surface, in the activity log, anything that would make the panel silently miss
     /// agents — a project whose hook entries drifted or a session whose hooks never arrive (#6, every 8 s, the drift
-    /// logged on a change), or a Claude-extension DOM rename that kills every CDP action (#7, an async probe at startup;
-    /// later selector drift surfaces through the CDP actions' own failure lines).
+    /// logged on a change), or a Claude-extension DOM rename that kills every CDP action (#7, an async probe at startup
+    /// and after each window connects, logged on a change; drift between those surfaces through the CDP actions' own
+    /// failure lines).
     /// </summary>
     private void RunHealthChecks()
     {
@@ -192,17 +197,25 @@ public partial class App : System.Windows.Application
         };
         health.Start();
 
-        SelectorSelfCheck.RunAsync().ContinueWith(t =>
-        {
-            var lines = t.IsFaulted ? new List<string> { "selector self-check failed" } : t.Result;
-            Dispatcher.Invoke(() =>
-            {
-                if (lines.Count == 0) _log.Add(LogKind.Info, "selector check: all CDP anchors resolve");
-                else foreach (var l in lines)
-                    _log.Add(l.StartsWith("CDP selector MISSING") ? LogKind.Warn : LogKind.Info, l);
-            });
-        });
+        CheckSelectors();
+        _clients.WindowConnected += (_, _, _) => Task.Delay(SelectorSettle).ContinueWith(_ => CheckSelectors());
     }
+
+    /// <summary>The selector check (#7), logged when its findings change: a window reloading into the other look is
+    /// flagged once it reconnects, and an unchanged result from the next window's connect is not repeated.</summary>
+    private void CheckSelectors() => SelectorSelfCheck.RunAsync().ContinueWith(t =>
+    {
+        var lines = t.IsFaulted ? new List<string> { "selector self-check failed" } : t.Result;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            var seen = string.Join("\n", lines);
+            if (seen == _selectorsSeen) return;
+            _selectorsSeen = seen;
+            if (lines.Count == 0) _log.Add(LogKind.Info, "selector check: all CDP anchors resolve");
+            else foreach (var l in lines)
+                _log.Add(l.StartsWith("CDP selector MISSING") ? LogKind.Warn : LogKind.Info, l);
+        }));
+    });
 
     /// <summary>The hook check (#6), logged when its findings change: a wiped entry is flagged within a tick, and a
     /// standing drift is not repeated every 8 s.</summary>

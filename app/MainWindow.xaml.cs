@@ -1216,7 +1216,7 @@ public partial class MainWindow : Window
     /// A session was identified by NAME instead of by id — meaning the React fiber path
     /// (<see cref="CdpJs.SidOf"/>) resolved nothing, i.e. a Claude update moved it. Name matching still works
     /// but is neither rename-proof nor duplicate-proof, so this must never be silent. Logged from the navigate
-    /// path only (the most-used action); <see cref="SelectorSelfCheck"/> catches the same drift at startup, so the
+    /// path only (the most-used action); <see cref="SelectorSelfCheck"/> catches the same drift at startup and on each window's connect, so the
     /// write-side actions don't each re-report it.
     /// </summary>
     private void LogTitleFallback(CdpSwitcher.Outcome outcome, string label)

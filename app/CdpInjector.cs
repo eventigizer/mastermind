@@ -21,9 +21,6 @@ internal static class CdpInjector
 
     private static List<CdpClient.Target> Webviews(List<CdpClient.Target> targets) => CdpSwitcher.Webviews(targets);
 
-    private static bool Flag(JsonElement el, string key) =>
-        el.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.True;
-
     /// <summary>The skeleton every session-addressed action shares: switch the target session's sidebar into view
     /// (<paramref name="cwd"/> narrows the probe to its project), then run <paramref name="js"/> in each webview until
     /// one answers <c>{match:true}</c> — the script's own <see cref="CdpJs.OnTarget"/> check, so only the target
@@ -36,7 +33,7 @@ internal static class CdpInjector
         foreach (var wv in Webviews(await CdpClient.ListTargets()))
         {
             var v = await CdpClient.Eval(wv.Ws, js);
-            if (v is JsonElement el && el.ValueKind == JsonValueKind.Object && Flag(el, "match")) return (sw.Result, el);
+            if (v is JsonElement el && el.ValueKind == JsonValueKind.Object && Json.Flag(el,"match")) return (sw.Result, el);
         }
         return (sw.Result, null);
     }
@@ -59,8 +56,8 @@ internal static class CdpInjector
         if (sw == CdpSwitcher.Result.PortOff) return Result.PortOff;
         if (sw == CdpSwitcher.Result.NotFound) return Result.SwitchFailed;
         if (hit is not JsonElement el) return Result.NotFound;
-        if (Flag(el, "sent")) return Result.Sent;
-        if (Flag(el, "draft")) return Result.DraftInWay;
+        if (Json.Flag(el,"sent")) return Result.Sent;
+        if (Json.Flag(el,"draft")) return Result.DraftInWay;
         return Result.NoInput;   // found the target sidebar but no composer (selector drift)
     }
 
@@ -106,9 +103,9 @@ return new Promise(res=>setTimeout(()=>{submit(inp);res({match:true,sent:true});
         {
             var v = await CdpClient.Eval(wv.Ws, js, timeoutMs: 8000);
             if (v is not JsonElement el || el.ValueKind != JsonValueKind.Object) continue;
-            if (!Flag(el, "match")) continue;   // not the dest sidebar
-            var done = Flag(el, "newLook") ? await CreateInNewLook(targets, wv, el, commandText) : el;
-            if (done is JsonElement hit && Flag(hit, "sent"))
+            if (!Json.Flag(el,"match")) continue;   // not the dest sidebar
+            var done = Json.Flag(el,"newLook") ? await CreateInNewLook(targets, wv, el, commandText) : el;
+            if (done is JsonElement hit && Json.Flag(hit, "sent"))
             {
                 // The JS polls the new session's id back out after send (may be null if it never landed in the cap).
                 var sid = Json.Str(hit, "sid", null);
@@ -135,7 +132,7 @@ return new Promise(res=>setTimeout(()=>{submit(inp);res({match:true,sent:true});
     private static string CreateJs(string destKey, string text)
     {
         var dk = JsonSerializer.Serialize(destKey);
-        return "(()=>{" + CdpJs.Frame + CdpJs.SidOf + CdpJs.ActiveCwd + @"
+        return "(()=>{" + CdpJs.Frame + CdpJs.SidOf + CdpJs.ActiveCwd + CdpJs.ByLabel + @"
 const norm=s=>(s||'').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
 const DK=" + dk + @";
 // Match the dest window's sidebar by its CURRENT session's launch cwd. Prefix-match (== root OR under root),
@@ -144,7 +141,7 @@ const DK=" + dk + @";
 const c0=norm(activeCwd());
 if(!(c0===DK||c0.startsWith(DK+'/')))return{match:false};
 const before=activeSid();   // the dest session showing right now — the fresh session must differ from this
-const nb=[...d.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='New session');
+const nb=byLabel('New session');
 if(!nb)return{match:true,newLook:true,before};   // the new look opens it from the window page (CreateInNewLook)
 nb.click();
 " + FreshSend(text) + "})()";
@@ -208,7 +205,7 @@ return new Promise(res=>{let n=0;const iv=setInterval(()=>{
         if (sw == CdpSwitcher.Result.PortOff) return PermissionResult.PortOff;
         if (sw == CdpSwitcher.Result.NotFound) return PermissionResult.SwitchFailed;
         // No matching sidebar, or matched but no pending dialog → NoDialog either way.
-        return hit is JsonElement el && Flag(el, "clicked") ? PermissionResult.Answered : PermissionResult.NoDialog;
+        return hit is JsonElement el && Json.Flag(el,"clicked") ? PermissionResult.Answered : PermissionResult.NoDialog;
     }
 
     private static string PermissionJs(string sessionId, string title, bool allow)
@@ -260,8 +257,8 @@ return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').tr
         {
             var v = await CdpClient.Eval(cand.Wv.Ws, js, timeoutMs: 9000);
             if (v is not JsonElement el || el.ValueKind != JsonValueKind.Object) continue;
-            if (Flag(el, "newLook")) { newLook.Add(cand); continue; }
-            if (!Flag(el, "match")) continue;
+            if (Json.Flag(el,"newLook")) { newLook.Add(cand); continue; }
+            if (!Json.Flag(el,"match")) continue;
             return Outcome(el, null);
         }
         foreach (var chat in newLook)
@@ -276,8 +273,8 @@ return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').tr
     private static ArchiveOutcome Outcome(JsonElement el, string switchedTo)
     {
         var to = Json.Str(el, "switchedTo", switchedTo);
-        var result = Flag(el, "archived") ? ArchiveResult.Archived
-                   : Flag(el, "switchFailed") ? ArchiveResult.SwitchFailed
+        var result = Json.Flag(el,"archived") ? ArchiveResult.Archived
+                   : Json.Flag(el,"switchFailed") ? ArchiveResult.SwitchFailed
                    : ArchiveResult.NoButton;
         return new(result, result == ArchiveResult.SwitchFailed ? null : to);
     }
@@ -294,7 +291,7 @@ return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').tr
         if (page is not null && !string.IsNullOrEmpty(page.Ws) && await CdpSwitcher.History(page, open: true))
         {
             var v = await CdpClient.Eval(chat.Wv.Ws, HistoryArchiveJs(sessionId, neighbours, move: true), timeoutMs: 9000);
-            if (v is JsonElement el && el.ValueKind == JsonValueKind.Object && Flag(el, "match"))
+            if (v is JsonElement el && el.ValueKind == JsonValueKind.Object && Json.Flag(el,"match"))
             {
                 var movedTo = Json.Str(el, "movedTo", null);
                 outcome = Outcome(el, null);
@@ -303,7 +300,7 @@ return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').tr
                     outcome = new(ArchiveResult.NoButton, movedTo);
                     if (await CdpSwitcher.History(page, open: true)
                         && await CdpClient.Eval(chat.Wv.Ws, HistoryArchiveJs(sessionId, neighbours, move: false), timeoutMs: 9000)
-                           is JsonElement again && again.ValueKind == JsonValueKind.Object && Flag(again, "match"))
+                           is JsonElement again && again.ValueKind == JsonValueKind.Object && Json.Flag(again, "match"))
                         outcome = Outcome(again, movedTo);
                 }
             }
@@ -343,10 +340,10 @@ return{claude:true,match:true,archived};
     /// <c>newLook</c>.</summary>
     private static string ArchiveJs(string sessionId, IReadOnlyList<string> neighbours)
     {
-        return "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.RowOf + @"
+        return "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.RowOf + CdpJs.ByLabel + @"
 const SID=" + JsonSerializer.Serialize(sessionId) + @";
 const NB=" + JsonSerializer.Serialize(neighbours) + @";
-const hb=[...d.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Session history');
+const hb=byLabel('Session history');
 if(!hb)return{claude:true,newLook:true};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const open=async()=>{if(!rows().length){hb.click();await wait(250);}};
