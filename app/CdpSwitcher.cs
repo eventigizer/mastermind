@@ -82,13 +82,13 @@ internal static class CdpSwitcher
 
         // ---- pass 2: the dropdown probe, serial over the shortlist, stop at first match ----------------
         var js = SwitchJs(sessionId, sessionTitle);
-        bool newLook = false;
+        var newLook = new List<Probe>();
         foreach (var cand in shortlist)
         {
             var v = await CdpClient.Eval(cand.Wv.Ws, js);
             if (v is not JsonElement el || el.ValueKind != JsonValueKind.Object) continue;
             if (!(el.TryGetProperty("claude", out var c) && c.ValueKind == JsonValueKind.True)) continue;
-            if (el.TryGetProperty("newLook", out var nl) && nl.ValueKind == JsonValueKind.True) { newLook = true; continue; }
+            if (el.TryGetProperty("newLook", out var nl) && nl.ValueKind == JsonValueKind.True) { newLook.Add(cand); continue; }
 
             bool alreadyHere = el.TryGetProperty("already",  out var a) && a.ValueKind == JsonValueKind.True;
             bool switched    = el.TryGetProperty("switched", out var s) && s.ValueKind == JsonValueKind.True;
@@ -100,7 +100,8 @@ internal static class CdpSwitcher
             if (focusWindow) await Raise(targets, cand.Wv);
             return new(alreadyHere ? Result.AlreadyThere : Result.Switched, viaTitle);
         }
-        if (newLook && !string.IsNullOrEmpty(sessionId) && await SwitchByShell(sessionId) is { } moved)
+        if (newLook.Count > 0 && !string.IsNullOrEmpty(sessionId)
+            && (await SwitchByShell(sessionId) ?? await SwitchByHistory(targets, newLook, sessionId)) is { } moved)
         {
             if (focusWindow) await Raise(moved.Targets, moved.On.Wv);
             return new(Result.Switched, false);
@@ -120,6 +121,48 @@ internal static class CdpSwitcher
         if (open == null || await open != null) return null;
         return await FirstSidebar(p => p.Sid == sessionId, deadlineMs);
     }
+
+    /// <summary>The CDP fallback for a new-look chat no shell holds: its window's <c>Session History</c> action opens the
+    /// chat's own history, and a press on the row whose own fiber carries the id switches the chat in place, the list
+    /// closing behind it; a chat not listing the session has its history hidden again. Serial, first match — two
+    /// windows on one project list the same sessions. By id only, never a title.</summary>
+    private static async Task<(List<CdpClient.Target> Targets, Probe On)?> SwitchByHistory(
+        List<CdpClient.Target> targets, List<Probe> chats, string sessionId)
+    {
+        foreach (var chat in chats)
+        {
+            var page = PageOf(targets, chat.Wv);
+            if (page is null || string.IsNullOrEmpty(page.Ws)) continue;
+            if (await CdpClient.Eval(page.Ws, ViewActionJs("Session History")) is not { ValueKind: JsonValueKind.True }) continue;
+            var v = await CdpClient.Eval(chat.Wv.Ws, HistoryRowJs(sessionId), timeoutMs: 8000);
+            if (v is { ValueKind: JsonValueKind.Object } el && el.TryGetProperty("pressed", out var p) && p.ValueKind == JsonValueKind.True)
+                return await FirstSidebar(x => x.Wv.Id == chat.Wv.Id && x.Sid == sessionId, 3000);
+            await CdpClient.Eval(page.Ws, ViewActionJs("Hide Session History"));
+        }
+        return null;
+    }
+
+    /// <summary>The window page a webview sits in — its <c>parentId</c> page target — or null.</summary>
+    internal static CdpClient.Target PageOf(List<CdpClient.Target> targets, CdpClient.Target wv) =>
+        string.IsNullOrEmpty(wv.ParentId) ? null : targets.FirstOrDefault(t => t.Id == wv.ParentId && t.Type == "page");
+
+    /// <summary>Clicks the Claude chat's view-title action named <paramref name="label"/> on its window's page — the new
+    /// look's <c>Session History</c> and <c>Hide Session History</c> sit in the workbench, outside the chat's frame.
+    /// True once clicked; false where the chat's view shows no such action.</summary>
+    internal static string ViewActionJs(string label) => @"(()=>{const L=" + JsonSerializer.Serialize(label) + @";
+for(const id of ['workbench.parts.auxiliarybar','workbench.parts.sidebar']){const p=document.getElementById(id);if(!p)continue;
+const a=[...p.querySelectorAll('.actions-container [aria-label]')].find(x=>{const v=x.getAttribute('aria-label')||'';return v===L||v.startsWith(L+' (');});
+if(a){a.click();return true;}}
+return false;})()";
+
+    /// <summary>In a new-look chat whose history is opening: the row whose own fiber carries the id, waited for briefly,
+    /// pressed in full (<see cref="CdpJs.Arm"/>).</summary>
+    private static string HistoryRowJs(string sessionId) => "(()=>{" + CdpJs.Frame + CdpJs.Chat + CdpJs.SidOf + CdpJs.Arm + @"
+const SID=" + JsonSerializer.Serialize(sessionId) + @";
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+return (async()=>{let row=null;
+for(let i=0;i<10&&!row;i++){row=[...d.querySelectorAll('button[class*=sessionItem]')].find(b=>sidOf(b)===SID)||null;if(!row)await wait(150);}
+return row?{claude:true,pressed:await press(row)}:{claude:true,pressed:false};})();})()";
 
     private static string Norm(string p) => Paths.Key(p);
 
@@ -216,8 +259,7 @@ internal static class CdpSwitcher
     /// </summary>
     private static async Task<bool> Raise(List<CdpClient.Target> targets, CdpClient.Target wv)
     {
-        if (string.IsNullOrEmpty(wv.ParentId)) return false;
-        var page = targets.FirstOrDefault(t => t.Id == wv.ParentId && t.Type == "page");
+        var page = PageOf(targets, wv);
         if (page is null) return false;
         // Any thread: the platform raise marshals to the UI thread itself. A refused raise takes the CDP fallback a
         // missing title does — reporting a refusal as success was the bug that left a click on a taskbar flash.
