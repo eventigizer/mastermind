@@ -67,7 +67,7 @@ internal static class LiveSessions
             {
                 try
                 {
-                    using var doc = JsonDocument.Parse(File.ReadAllText(file));
+                    using var doc = JsonDocument.Parse(Json.ReadShared(file));
                     var r = doc.RootElement;
                     if (!r.TryGetProperty("pid", out var pidEl) || !pidEl.TryGetInt32(out var pid)) continue;
                     if (!livePids.Contains(pid)) continue;        // stale file from a dead/killed claude
@@ -206,7 +206,7 @@ internal static class LiveSessions
         try
         {
             if (!File.Exists(filePath)) return false;
-            using var doc = JsonDocument.Parse(File.ReadAllText(filePath));
+            using var doc = JsonDocument.Parse(Json.ReadShared(filePath));
             var r = doc.RootElement;
             if (!r.TryGetProperty("pid", out var pidEl) || !pidEl.TryGetInt32(out var filePid) || filePid != pid)
                 return false;

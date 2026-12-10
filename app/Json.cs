@@ -59,11 +59,16 @@ internal static class Json
     public static string ReadShared(string path)
     {
         if (!File.Exists(path)) return null;
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var fs = OpenShared(path);
         using var sr = new StreamReader(fs, StrictUtf8, detectEncodingFromByteOrderMarks: false);
         var text = sr.ReadToEnd();
         return text.Length > 0 && text[0] == (char)0xFEFF ? text[1..] : text;
     }
+
+    /// <summary>A file another process writes, opened to read without refusing that process's own open — a session's
+    /// transcript append fails while any reader holds it without write sharing. Every read of such a file opens here.</summary>
+    public static FileStream OpenShared(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
     // No preamble of its own, so StreamReader leaves a UTF-8 byte-order mark in the text for ReadShared to drop.
     private static readonly System.Text.UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);

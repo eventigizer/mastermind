@@ -292,10 +292,10 @@ internal static class Sessions
     private const int  HeadLines = 50;           // head window: cwd / summary / first user message live here
 
     /// <summary>A transcript's last <see cref="TailBytes"/> as lines — the whole file when it is smaller, else from the
-    /// first whole line after the seek. ReadWrite share so a live writer can't block us.</summary>
+    /// first whole line after the seek.</summary>
     private static IEnumerable<string> TailLines(string path)
     {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var fs = Json.OpenShared(path);
         bool cut = fs.Length > TailBytes;
         if (cut) fs.Seek(-TailBytes, SeekOrigin.End);
         using var sr = new StreamReader(fs);
@@ -320,7 +320,7 @@ internal static class Sessions
             if (new FileInfo(path).Length > TailBytes)
             {
                 // HEAD — cwd / summary / first user message (written once, near the top).
-                using var sr = new StreamReader(path);
+                using var sr = new StreamReader(Json.OpenShared(path));
                 string line; int n = 0;
                 while (n++ < HeadLines && (line = sr.ReadLine()) != null) Accumulate(line, a);
             }

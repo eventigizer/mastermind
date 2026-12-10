@@ -103,7 +103,7 @@ internal static class IdeRegistry
                 (int Pid, JsonElement Doc) entry = (0, default);   // unreadable / mid-write lock, or not a JSON object
                 try
                 {
-                    using var doc = JsonDocument.Parse(File.ReadAllText(lockFile));
+                    using var doc = JsonDocument.Parse(Json.ReadShared(lockFile));
                     var root = doc.RootElement.Clone();
                     entry = (root.TryGetProperty("pid", out var p) && p.TryGetInt32(out var pid) ? pid : 0, root);
                 }
