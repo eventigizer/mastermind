@@ -31,9 +31,10 @@ It comes in four tiers — take only the ones you want.
    doing, what it asks. **Mastermind: Stop watching this project** takes exactly those entries out, the same way.
    Nothing is ever written to the global `~/.claude`. The badge's eye is open while this window's projects are watched.
 
-3. **The debug port** (optional). With VS Code's debug port on, the panel can send a prompt into a session, answer its
-   permission prompt with allow or deny, and archive it; and VS Code health reads each Claude panel's memory. The
-   walkthrough turns it on.
+3. **The debug port** (optional). With VS Code's debug port on, the panel can send a prompt into a session, switch it
+   to the heavy model and back, answer its permission prompt with allow or deny, and archive it; and VS Code health
+   reads each Claude panel's memory. The walkthrough turns it on. The model switch is Claude Code's own `/model`, which
+   also saves the model as your default for new chats.
 
    ![A card waiting on a permission, with allow and deny](media/screens/permission.png)
 

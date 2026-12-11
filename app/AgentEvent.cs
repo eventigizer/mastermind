@@ -319,8 +319,8 @@ public sealed class AgentEvent : INotifyPropertyChanged
     public Brush ModelToggleBg  => IsHeavy ? CFable : System.Windows.Media.Brushes.Transparent;
     public Brush ModelGlyphBrush => IsHeavy ? System.Windows.Media.Brushes.White : CTextLo;   // off = the `auto` toggle's dim text
     public string ModelToggleTip => IsHeavy
-        ? $"Running {_model} — click to put this session back on the default model"
-        : "Switch this session to the heavy model for a tough problem";
+        ? $"Running {_model} — click to put this session back on the default model (Claude Code saves that for new chats too)"
+        : "Switch this session to the heavy model for a tough problem — Claude Code also saves it as the default for new chats";
 
     // SEND A PROMPT — the card's canned-prompt menu injects text into this session's composer over CDP.
     // Needs only a session id (the CDP path addresses the sidebar by id, exactly like the navigate switch),
