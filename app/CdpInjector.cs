@@ -222,7 +222,7 @@ return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').tr
     }
 
     // ----- archive a session -------------------------------------------------
-    public enum ArchiveResult { PortOff, Archived, NotFound, NoButton, SwitchFailed }
+    public enum ArchiveResult { PortOff, Archived, NotFound, NoButton, SwitchFailed, ReopenFailed }
 
     /// <summary>The archive outcome plus the session the sidebar was moved onto first (null when it was showing
     /// another session already, or the project had no other live session to move to).</summary>
@@ -275,6 +275,7 @@ return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').tr
         var to = Json.Str(el, "switchedTo", switchedTo);
         var result = Json.Flag(el,"archived") ? ArchiveResult.Archived
                    : Json.Flag(el,"switchFailed") ? ArchiveResult.SwitchFailed
+                   : Json.Flag(el,"reopenFailed") ? ArchiveResult.ReopenFailed
                    : ArchiveResult.NoButton;
         return new(result, result == ArchiveResult.SwitchFailed ? null : to);
     }
@@ -282,7 +283,8 @@ return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').tr
     /// <summary>The new look's archive in one chat: its own history opened and hidden from its window page
     /// (<see cref="CdpSwitcher.History"/>), and <see cref="HistoryArchiveJs"/> run twice when the chat shows the
     /// target — once to move it onto a neighbour, whose row press closes the history, then, the history reopened, to
-    /// archive. Null when this chat's history does not list the session.</summary>
+    /// archive; a reopen that lists no target answers <c>ReopenFailed</c>. Null when this chat's history does not list
+    /// the session.</summary>
     private static async Task<ArchiveOutcome?> ArchiveInHistory(List<CdpClient.Target> targets, CdpSwitcher.Probe chat,
                                                                 string sessionId, IReadOnlyList<string> neighbours)
     {
@@ -297,7 +299,7 @@ return press(t).then(on=>on?{match:true,clicked:true,label:((t.innerText||'').tr
                 outcome = Outcome(el, null);
                 if (movedTo != null)
                 {
-                    outcome = new(ArchiveResult.NoButton, movedTo);
+                    outcome = new(ArchiveResult.ReopenFailed, movedTo);
                     if (await CdpSwitcher.History(page, open: true)
                         && await CdpClient.Eval(chat.Wv.Ws, HistoryArchiveJs(sessionId, neighbours, move: false), timeoutMs: 9000)
                            is JsonElement again && again.ValueKind == JsonValueKind.Object && Json.Flag(again, "match"))
@@ -362,7 +364,7 @@ if(activeSid()===SID){
     switchedTo=nb;
     await open();
     row=rowOf(SID);
-    if(!row){close();return{claude:true,match:true,archived:false,switchedTo};}
+    if(!row){close();return{claude:true,match:true,reopenFailed:true,switchedTo};}
   }
 }
 const btn=row.querySelector('[title=""Archive session""]');

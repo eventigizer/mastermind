@@ -917,6 +917,7 @@ public partial class MainWindow : Window
                 "The session is working, and an archived session's work runs on unseen.", "Archive it once it finishes.");
 
         var o = await CdpInjector.TryArchive(sid, cwd, neighbours);
+        string movedName = o.SwitchedTo is null ? null : names.GetValueOrDefault(o.SwitchedTo, "another session");
         switch (o.Result)
         {
             case CdpInjector.ArchiveResult.PortOff:      return (false, LogKind.Warn, "debug port off — can't archive",
@@ -928,9 +929,13 @@ public partial class MainWindow : Window
             case CdpInjector.ArchiveResult.SwitchFailed: return (false, LogKind.Drop, "couldn't move the sidebar off it — not archived",
                 "The panel showing it could not be moved to another session first, and archiving the session a panel shows opens a blank one there.",
                 "Switch that panel to another session, then archive again.");
+            case CdpInjector.ArchiveResult.ReopenFailed: return (false, LogKind.Drop,
+                $"sidebar moved to {movedName}, but its session list didn't reopen — not archived",
+                "The panel showing it was moved to another session first, then its session list did not open again.",
+                "Archive again — the panel no longer shows it.");
         }
 
-        string moved = o.SwitchedTo is null ? "" : $" · sidebar moved to {names.GetValueOrDefault(o.SwitchedTo, "another session")}";
+        string moved = movedName is null ? "" : $" · sidebar moved to {movedName}";
         if (held is not { } h) return (true, LogKind.Info, "archived" + moved, null, null);
 
         // The extension ends an idle archived session's process itself, pruning its registry file on the way out — the

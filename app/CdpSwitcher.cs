@@ -164,10 +164,11 @@ internal static class CdpSwitcher
 
     /// <summary>Clicks the Claude chat's view-title action named <paramref name="label"/> on its window's page — the new
     /// look's <c>Session History</c>, <c>Hide Session History</c> and <c>New Session</c> sit in the workbench, outside the
-    /// chat's frame. True once clicked; false where the chat's view shows no such action.</summary>
-    private static string ViewActionJs(string label) => "(()=>{" + ViewActionFind + "const a=find(" + JsonSerializer.Serialize(label) + @");
-if(a){a.click();return true;}
-return false;})()";
+    /// chat's frame. Waited for up to a second — the title re-renders after the chat, so a history row's press leaves
+    /// <c>Hide Session History</c> showing a moment after the list closed. True once clicked; false where none shows.</summary>
+    private static string ViewActionJs(string label) => "(()=>{" + ViewActionFind + "const L=" + JsonSerializer.Serialize(label) + @";
+return (async()=>{for(let i=0;i<10;i++){const a=find(L);if(a){a.click();return true;}await new Promise(r=>setTimeout(r,100));}
+return false;})();})()";
 
     /// <summary>Defines <c>find(label)</c> on a window page — the view-title action whose label is <c>label</c>, a
     /// keybinding suffix allowed, in the secondary side bar then the side bar, or null.</summary>
