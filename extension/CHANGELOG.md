@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.4
+
+- Your plan's usage sits beside the badge: the limit closest to full — a clock for the 5-hour window, a calendar for a
+  weekly one — with every limit and its reset time on hover. It turns yellow, then red, as Claude Code's own panel
+  grades it.
+- A card's context bar fills against the model's real window where Mastermind's hooks are set up, so a session on a
+  smaller window no longer reads emptier than it is.
+
 ## 1.0.3
 
 - A dragged card keeps its place right after the card it was dropped after, and every other card keeps the default

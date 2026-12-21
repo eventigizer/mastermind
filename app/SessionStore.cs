@@ -33,6 +33,10 @@ internal sealed class SessionStore
     // Forget clears it.
     private readonly Dictionary<string, string> _hookModel = new(StringComparer.Ordinal);
 
+    // The model's own window each session's last main-agent hook event reported (AgentEvent.ContextWindow). Forget
+    // clears it.
+    private readonly Dictionary<string, long> _hookWindow = new(StringComparer.Ordinal);
+
     /// <summary>True once a PostModelSwitch hook named this session's model.</summary>
     private bool HasHookModel(string sessionId) => !string.IsNullOrEmpty(sessionId) && _hookModel.ContainsKey(sessionId);
 
@@ -47,6 +51,7 @@ internal sealed class SessionStore
         _lastCommand.Remove(sessionId);
         _lastPrompt.Remove(sessionId);
         _hookModel.Remove(sessionId);
+        _hookWindow.Remove(sessionId);
         _heldStops.Remove(sessionId);
         CardStore.Remove(sessionId);   // its anchor and glow, saved in cards.json
     }
@@ -107,9 +112,24 @@ internal sealed class SessionStore
         return true;
     }
 
-    private void ApplyHookModel(AgentEvent e)
+    /// <summary>Remember the model and window a live main-agent event reported — newer than any transcript read, as a
+    /// PostModelSwitch's model is.</summary>
+    private void RecordHookFacts(AgentEvent e)
     {
-        if (!string.IsNullOrEmpty(e.SessionId) && _hookModel.TryGetValue(e.SessionId, out var m)) e.Model = m;
+        if (!string.IsNullOrEmpty(e.SessionId))
+        {
+            if (e.Model.Length > 0) _hookModel[e.SessionId] = e.Model;
+            if (e.ContextWindow > 0) _hookWindow[e.SessionId] = e.ContextWindow;
+        }
+    }
+
+    private void ApplyHookFacts(AgentEvent e)
+    {
+        if (!string.IsNullOrEmpty(e.SessionId))
+        {
+            if (_hookModel.TryGetValue(e.SessionId, out var m)) e.Model = m;
+            if (_hookWindow.TryGetValue(e.SessionId, out var w)) e.ContextWindow = w;
+        }
     }
 
     /// <summary>True when the session's card came from a Stop or an Interrupt received within <paramref name="window"/> —
@@ -243,7 +263,7 @@ internal sealed class SessionStore
             else
             {
                 if (cur != null) { InheritResolved(s, cur); Events.Remove(cur); }  // status swap → keep title/ctx
-                ApplyHookModel(s);
+                ApplyHookFacts(s);
                 SeedPrompt(s);
                 Events.Insert(0, s);                        // new / changed card (this one animates)
             }
@@ -305,7 +325,8 @@ internal sealed class SessionStore
             }
         }
 
-        ApplyHookModel(ev);
+        RecordHookFacts(ev);
+        ApplyHookFacts(ev);
         Events.Insert(0, ev);
         ResortInternal();
         // Trim at the cap — but NEVER a card that needs the user. The sort is project-order (no urgency
@@ -436,7 +457,7 @@ internal sealed class SessionStore
             if (Hidden(s)) continue;
             if (!string.IsNullOrEmpty(s.SessionId))
             {
-                if (ids.Add(s.SessionId)) { ApplyHookModel(s); SeedPrompt(s); Events.Insert(0, s); keys.Add(AgentEvent.ProjectKey(s.Cwd)); any = true; }
+                if (ids.Add(s.SessionId)) { ApplyHookFacts(s); SeedPrompt(s); Events.Insert(0, s); keys.Add(AgentEvent.ProjectKey(s.Cwd)); any = true; }
             }
             else
             {
@@ -537,9 +558,8 @@ internal sealed class SessionStore
         // progress block doesn't blank until the next 15s meta sweep repopulates it.
         if ((fresh.Todos == null || fresh.Todos.Count == 0) && prior.Todos != null && prior.Todos.Count > 0)
             fresh.Todos = prior.Todos;
-        // And the model — a status swap must never drop the heavy-model state off the model toggle. FromHook knows no
-        // model but a PostModelSwitch's (ApplyHookModel adds a hook model), so without this every live event would
-        // un-red a heavy session until the next meta read landed.
+        // And the model — a status swap must never drop the heavy-model state off the model toggle: a prompt or
+        // SessionStart event carries no model, and would un-red a heavy session until the next meta read landed.
         if (fresh.Model.Length == 0 && prior.Model.Length > 0)
             fresh.Model = prior.Model;
         // And your last prompt — the you block never blanks on a status swap.

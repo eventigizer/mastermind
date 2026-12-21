@@ -32,6 +32,10 @@ internal sealed class HookPayload
     /// <summary>Each session cron's <c>schedule</c>, the cron expression it fires on; null as above.</summary>
     public List<string> SessionCrons { get; private set; }
     public string ToModel { get; private set; } = "";
+    /// <summary>The model id a tool or Stop event ran on — inside a subagent call, the subagent's own.</summary>
+    public string Model { get; private set; } = "";
+    /// <summary><c>context_window.context_window_size</c>: the model's own window, as <see cref="Model"/>; 0 when absent.</summary>
+    public long ContextWindow { get; private set; }
     /// <summary>Set only when the hook fired inside a subagent call — the event still carries the parent's session id.</summary>
     public string AgentId { get; private set; } = "";
     /// <summary>SessionStart's <c>startup</c>, <c>resume</c>, <c>clear</c> or <c>compact</c>; Interrupt's <c>user</c>,
@@ -83,6 +87,8 @@ internal sealed class HookPayload
                         p.SessionCrons = ReadObjects(ref r, CronKeys).ConvertAll(c => Get(c, "schedule"));
                         break;
                     case "to_model":               p.ToModel = Str(ref r); break;
+                    case "model":                  p.Model = Str(ref r); break;
+                    case "context_window":         p.ContextWindow = ReadWindow(ref r); break;
                     case "agent_id":               p.AgentId = Str(ref r); break;
                     case "source":                 p.Source = Str(ref r); break;
                     case "reason":                 p.Reason = Str(ref r); break;
@@ -122,6 +128,22 @@ internal sealed class HookPayload
             else if (ToolInputKeys.Contains(key)) p.ToolInput[key] = Str(ref r);
             else r.Skip();
         }
+    }
+
+    /// <summary><c>context_window</c>'s <c>context_window_size</c>, else 0; every other value skipped, and a value that
+    /// is not an object skipped whole.</summary>
+    private static long ReadWindow(ref Utf8JsonReader r)
+    {
+        long size = 0;
+        if (r.TokenType != JsonTokenType.StartObject) { r.Skip(); return 0; }
+        while (r.Read() && r.TokenType == JsonTokenType.PropertyName)
+        {
+            var key = r.GetString();
+            r.Read();
+            if (key == "context_window_size" && r.TokenType == JsonTokenType.Number && r.TryGetInt64(out var n)) size = n;
+            else r.Skip();
+        }
+        return size;
     }
 
     /// <summary>The <paramref name="keys"/> of the current object into <paramref name="into"/> as strings, every other

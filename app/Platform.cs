@@ -78,6 +78,13 @@ internal interface IProcesses
     /// <summary>A process's full image path, or null when it cannot be read.</summary>
     string ImagePath(int pid);
 
+    /// <summary>Start <paramref name="exe"/> hidden in <paramref name="cwd"/>, write each <paramref name="input"/> line to
+    /// its stdin, and return the first stdout line <paramref name="answers"/> accepts — then close its stdin and let it
+    /// end, killed past a few seconds. Null when no line answered within <paramref name="timeout"/>. Throws when it
+    /// cannot start.</summary>
+    Task<string> AskLines(string exe, string cwd, IReadOnlyList<string> args, IReadOnlyList<string> input,
+        Func<string, bool> answers, TimeSpan timeout);
+
     /// <summary>Delete these folders once this process has exited — a running exe's own folder cannot go while it
     /// runs. Fire and forget: a folder that will not go stays.</summary>
     void DeleteAfterExit(params string[] folders);

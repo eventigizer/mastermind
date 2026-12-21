@@ -368,8 +368,23 @@ public sealed class AgentEvent : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new(nameof(ContextFraction)));
         }
     }
+    // The model's own window, off the session's last main-agent hook event; 0 until one reports it.
+    private long _contextWindow;
+    public long ContextWindow
+    {
+        get => _contextWindow;
+        set
+        {
+            if (_contextWindow == value) return;
+            _contextWindow = value;
+            PropertyChanged?.Invoke(this, new(nameof(ContextFraction)));
+            PropertyChanged?.Invoke(this, new(nameof(ContextBrush)));
+        }
+    }
+    // The settings files never show the model's own cap, so a reported window caps the one they give.
+    private long FillWindow => ContextWindow > 0 ? Math.Min(ContextWindow, CompactWindow.For(Model, Cwd)) : CompactWindow.For(Model, Cwd);
     public double ContextFraction => _contextCompacted || ContextTokens <= 0 ? 0
-        : Math.Min(1.0, ContextTokens / (double)CompactWindow.For(Model, Cwd));
+        : Math.Min(1.0, ContextTokens / (double)FillWindow);
     public string ContextText => _contextCompacted ? "compacted"
         : ContextTokens <= 0 ? ""
         : ContextTokens >= 1_000_000 ? $"{ContextTokens / 1_000_000.0:0.0}M"
@@ -589,6 +604,13 @@ public sealed class AgentEvent : INotifyPropertyChanged
                 model = p.ToModel;
                 break;
         }
+        // A subagent's events carry the parent's session id beside the subagent's own model and window.
+        long window = 0;
+        if (p.AgentId.Length == 0)
+        {
+            if (model.Length == 0) model = p.Model;
+            window = p.ContextWindow;
+        }
 
         var project = Paths.Leaf(cwd);
         var (status, detail) = Resolve(kind, tool, message);
@@ -602,6 +624,7 @@ public sealed class AgentEvent : INotifyPropertyChanged
             Status       = status,
             Detail       = detail,           // Title/ContextTokens stay empty -> filled off-thread by caller
             Model        = model,
+            ContextWindow = window,
             YouText      = you,              // empty but on a prompt — SessionStore.AddEvent fills the rest per session
         };
         e._autoAllow = autoAllow;   // reflect the persisted toggle (no write-back)

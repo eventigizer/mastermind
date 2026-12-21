@@ -74,6 +74,8 @@ Everything Mastermind can reach:
 - **Auto-allow** — a session you put on auto-allow has its permission prompts answered yes, by the session's own hook
   even while Mastermind is closed; with New Session Auto Allow on, every session starts with it on.
 - **The debug port**, when you turn it on, lets any local process drive VS Code — fine on a machine only you use.
+- **Your plan's usage** — every few minutes Mastermind runs Claude Code's own engine for a moment, with no prompt, to
+  read the usage your plan reports, as Claude Code's panel does.
 
 ## Updates
 

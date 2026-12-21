@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { Badge } from './badge';
+import { Usage } from './usage';
 import { Client, Message } from './client';
 import { askIfDown, startExe } from './exe';
 import { wireHandoffs } from './handoffs';
@@ -47,7 +48,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     health: healthEnabled(),
     editor: editorIdentity(context),
   }));
-  context.subscriptions.push(client, new Badge(client), new Health(client, context.extension.id));
+  context.subscriptions.push(client, new Badge(client), new Usage(client), new Health(client, context.extension.id));
   wireSettingsSends(context, client);
   client.on('call', (message: Message) => void runCall(client, message));
   client.on('paste', (message: Message) => void runPaste(client, message));

@@ -11,6 +11,7 @@ public partial class App : System.Windows.Application
     private static Mutex _single;
     private EventHub _hub;
     private ClientHub _clients;
+    private UsageReader _usage;
     private SessionRestore _restore;
     private WinForms.NotifyIcon _tray;
     private Icon _trayWeb;             // the web at the tray's size — the icon at a zero count
@@ -130,6 +131,7 @@ public partial class App : System.Windows.Application
         // The VS Code windows' shells on /client — built here, on the UI thread its debounce timer runs on.
         _clients = new ClientHub(_store, (kind, text) => _log.Add(kind, text), () => _win.ShowPanel(force: true),
                                  ExitApp, Restart, _restartedFor, Dispatcher);
+        _usage = new UsageReader(_clients.SetUsage, (kind, text) => _log.Add(kind, text), Dispatcher);
         _restore = new SessionRestore(_clients, () => _store.SyncAutoAllow(), (kind, text) => _log.Add(kind, text), Dispatcher);
         _clients.WindowConnected += _restore.Connected;       // a window that came back gets its sessions
         _clients.HealthReloaded += _restore.HealthReloaded;   // Reload panels ends them with the window still connected
@@ -320,6 +322,9 @@ public partial class App : System.Windows.Application
             _log.Add(LogKind.Drop, tag + " → hidden, ignored");
             return;
         }
+
+        // A finished turn moved the plan's usage.
+        if (ev.Kind is RawKind.Stop or RawKind.StopWaiting) _usage.Nudge();
 
         // A model switch moves the model toggle and nothing else — no status, no card swap, no panel. The hook's model
         // outranks every later transcript read of this session (SessionStore.SetHookModel).

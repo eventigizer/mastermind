@@ -386,6 +386,50 @@ internal sealed class WinProcesses : IProcesses
 
     public string ImagePath(int pid) => Proc.ImagePath(pid);
 
+    public async Task<string> AskLines(string exe, string cwd, IReadOnlyList<string> args, IReadOnlyList<string> input,
+        Func<string, bool> answers, TimeSpan timeout)
+    {
+        string found = null;
+        var start = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = cwd,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = Encoding.UTF8,
+        };
+        foreach (var a in args) start.ArgumentList.Add(a);
+        start.Environment.Remove("CLAUDECODE");
+        using var p = Process.Start(start);
+        if (p != null)
+        {
+            p.ErrorDataReceived += (_, _) => { };   // drained, so a full stderr pipe never stalls the process
+            p.BeginErrorReadLine();
+            using var cut = new CancellationTokenSource(timeout);
+            try
+            {
+                p.StandardInput.NewLine = "\n";
+                foreach (var sent in input) await p.StandardInput.WriteLineAsync(sent);
+                await p.StandardInput.FlushAsync();
+                while (found == null && await p.StandardOutput.ReadLineAsync(cut.Token) is string line)
+                    if (answers(line)) found = line;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException)
+            {
+                found = null;
+            }
+            finally
+            {
+                try { p.StandardInput.Close(); } catch (IOException) { }
+                if (!p.WaitForExit(5000)) Proc.KillClaude(p.Id);
+            }
+        }
+        return found;
+    }
+
     // A hidden cmd.exe outlives this process: ping is the sleep while it exits, then each folder goes.
     public void DeleteAfterExit(params string[] folders) =>
         Process.Start(new ProcessStartInfo("cmd.exe", "/d /s /c \"ping -n 3 127.0.0.1 >nul & "

@@ -73,6 +73,7 @@ internal static class LiveSessions
                     if (!livePids.Contains(pid)) continue;        // stale file from a dead/killed claude
                     var sid = Json.Str(r, "sessionId");
                     if (string.IsNullOrEmpty(sid)) continue;
+                    if (UsageReader.IsOwn(Json.Str(r, "cwd"))) continue;   // the usage reader's engine is no agent
                     result.Add(new Entry(pid, sid, Json.Str(r, "cwd"), file,
                         new RunState(Json.Str(r, "status"), Json.Long(r, "statusUpdatedAt"))));
                 }

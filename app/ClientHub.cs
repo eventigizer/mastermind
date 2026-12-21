@@ -54,6 +54,7 @@ internal sealed class ClientHub
         public Dictionary<string, string> Env = new(StringComparer.OrdinalIgnoreCase);
         public string NeedsSent = "";   // the last needs message sent — UI thread
         public string WatchedSent = "";   // the last watched message sent — UI thread
+        public string UsageSent = "";     // the last usage message sent — UI thread
         public bool HealthOn;                    // the shell's health switch — hello, then health.switch; UI thread
         public string HealthSent = "";           // the last health message sent — UI thread
         public string Level = "ok";              // the shell's reported level, its tray line and share — UI thread
@@ -578,6 +579,7 @@ internal sealed class ClientHub
                                    (c.Folders.Count > 0 ? " · " + WindowName(c) : ""));
                 SendChanged(c, Needs(), ref c.NeedsSent);
                 SendWatched(c);
+                if (_usage != null) SendChanged(c, _usage, ref c.UsageSent);
                 if (IsLocal(c)) WindowConnected?.Invoke(c.HostPid, c.Folders.ToList(), WindowName(c));
                 break;
             case "folders":
@@ -749,6 +751,16 @@ internal sealed class ClientHub
     private void Warn(string text)
     {
         if (_warned.Add(text)) _log(LogKind.Warn, text);
+    }
+
+    // The last plan-usage reading (UsageReader), kept for a window that connects later. UI thread.
+    private JsonObject _usage;
+
+    /// <summary>A new plan-usage reading, pushed to every window. UI thread.</summary>
+    public void SetUsage(JsonObject usage)
+    {
+        _usage = usage;
+        foreach (var c in _clients.Keys) SendChanged(c, usage, ref c.UsageSent);
     }
 
     private JsonObject Needs()

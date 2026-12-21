@@ -515,6 +515,37 @@ function check(name, fn) {
     assert.strictEqual(badge(e).text, '$(eye-closed) 1');
     assert.strictEqual(badge(e).backgroundColor, undefined);
   });
+  // Plan usage: the exe's reading, graded by the server, beside the badge.
+  const usage = (win) => win.items.find((i) => i.id === 'mastermind.usage');
+  check('no usage reading yet: the usage item, between the badge and health, stays hidden', () => {
+    assert.ok(usage(e).priority < 100 && usage(e).priority > 99);
+    assert.strictEqual(usage(e).visible, false);
+  });
+  es.receive({
+    type: 'usage',
+    available: true,
+    readAt: '12:00',
+    limits: [
+      { kind: 'weekly_all', percent: 81, severity: 'warning', resetsAt: '2026-12-28T19:00:00+00:00', model: '' },
+      { kind: 'session', percent: 42, severity: 'normal', resetsAt: '2026-12-22T03:00:00+00:00', model: '' },
+    ],
+  });
+  check("usage: the row closest to its limit, a calendar for a weekly one, yellow on the server's warning, every row on hover", () => {
+    assert.strictEqual(usage(e).visible, true);
+    assert.strictEqual(usage(e).text, '$(calendar) 81%');
+    assert.strictEqual(usage(e).color, '#FFD84D');
+    assert.strictEqual(usage(e).backgroundColor, undefined);
+    assert.ok(usage(e).tooltip.value.includes('Weekly, all models: 81%'));
+    assert.ok(usage(e).tooltip.value.includes('5\\-hour window: 42%'));
+  });
+  es.receive({ type: 'usage', available: true, readAt: '12:05', limits: [{ kind: 'session', percent: 93, severity: 'critical', resetsAt: '2026-12-22T03:00:00+00:00', model: '' }] });
+  check("usage on the server's critical: a clock for the 5-hour window, the error background", () => {
+    assert.strictEqual(usage(e).text, '$(clock) 93%');
+    assert.strictEqual(usage(e).color, undefined);
+    assert.strictEqual(usage(e).backgroundColor.id, 'statusBarItem.errorBackground');
+  });
+  es.receive({ type: 'usage', available: false, readAt: '12:10', limits: [] });
+  check('a plan that reports no limits hides the usage item', () => assert.strictEqual(usage(e).visible, false));
   // The projects page: the command asks the exe for the rows and renders them; a changed code asks first,
   // then the save sends the rows back.
   const projectsOpen = e.commands['mastermind.projects']();
