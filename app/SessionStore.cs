@@ -48,8 +48,13 @@ internal sealed class SessionStore
         _lastPrompt.Remove(sessionId);
         _hookModel.Remove(sessionId);
         _heldStops.Remove(sessionId);
-        CardStore.Remove(sessionId);   // the placed position, saved in cards.json
+        CardStore.Remove(sessionId);   // its anchor and glow, saved in cards.json
     }
+
+    /// <summary>The card at <paramref name="at"/> is leaving the list: the cards hung on it stay put, hung on the card
+    /// above it. Every removal but a same-key swap calls it first, while the list still reads as shown.</summary>
+    private void Unhang(int at) =>
+        CardStore.Rehang(CardKey(Events[at]), at > 0 ? CardKey(Events[at - 1]) : CardStore.Top);
 
     // Stops held while the session's own Stop hooks still run: Mastermind's entry fires as they START, the registry
     // keeps the session busy until the last one ends, and one can still block and continue the turn. Each card shows
@@ -211,6 +216,10 @@ internal sealed class SessionStore
         var existing = new Dictionary<string, AgentEvent>(StringComparer.Ordinal);
         foreach (var e in Events) existing[CardKey(e)] = e;
 
+        var listed = new HashSet<string>(scanned.Where(s => !Hidden(s)).Select(CardKey), StringComparer.Ordinal);
+        for (int i = Events.Count - 1; i >= 0; i--)         // re-hang before the swaps below reshuffle the list
+            if (!listed.Contains(CardKey(Events[i]))) Unhang(i);
+
         var wantKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var s in scanned)
         {
@@ -291,6 +300,7 @@ internal sealed class SessionStore
             if (sameSession || emptyPlaceholder)
             {
                 if (sameSession) InheritResolved(ev, cur);   // keep the resolved title/context across the swap
+                else Unhang(i);
                 Events.RemoveAt(i);
             }
         }
@@ -307,6 +317,7 @@ internal sealed class SessionStore
             int drop = Events.Count - 1;
             for (int i = Events.Count - 1; i >= 0; i--)
                 if (!Events[i].NeedsYou) { drop = i; break; }
+            Unhang(drop);
             Events.RemoveAt(drop);
         }
         Fire();
@@ -401,7 +412,7 @@ internal sealed class SessionStore
         Forget(sessionId);
         bool any = false;
         for (int i = Events.Count - 1; i >= 0; i--)
-            if (Events[i].SessionId == sessionId) { Events.RemoveAt(i); any = true; }
+            if (Events[i].SessionId == sessionId) { Unhang(i); Events.RemoveAt(i); any = true; }
         if (any) Fire();
     }
 
@@ -456,6 +467,7 @@ internal sealed class SessionStore
                 // The hard-kill backstop path skips RemoveSession, so clear the remembered command here
                 // too — otherwise dead sessions' entries accumulate for the app's whole lifetime.
                 if (!string.IsNullOrEmpty(e.SessionId)) Forget(e.SessionId);
+                Unhang(i);
                 Events.RemoveAt(i); any = true;
             }
         }
@@ -489,7 +501,7 @@ internal sealed class SessionStore
             var e = Events[i];
             if (!string.IsNullOrEmpty(e.SessionId)) continue;
             var key = AgentEvent.ProjectKey(e.Cwd);
-            if (covered.Contains(key) || !openKeys.Contains(key)) { Events.RemoveAt(i); any = true; }
+            if (covered.Contains(key) || !openKeys.Contains(key)) { Unhang(i); Events.RemoveAt(i); any = true; }
         }
         // Add a placeholder for an open project with neither a real card nor an existing placeholder.
         foreach (var key in openKeys)
@@ -536,22 +548,70 @@ internal sealed class SessionStore
     }
 
     /// <summary>
-    /// The ONE card order, shared by this store and the startup scan (<see cref="Sessions.ScanActive"/>). The cards the
-    /// user placed by drag first, by their place (<see cref="CardStore"/>); then the rest grouped by PROJECT — the
-    /// project list's order first (passed in — ProjectList.Order), then the rest alphabetically by name — and within a
-    /// project by session TITLE, untitled cards last, session id breaking a duplicate-name tie. So a new card lands
-    /// after every placed one. NO status / urgency / recency term: any status-based ordering moves a card the instant
-    /// its status changes (the whole "cards keep jumping" complaint); a title changes only on a rename or a first
-    /// resolve, so an unplaced card moves only then, and a placed one only when the user drags it.
+    /// The ONE card order, shared by this store and the startup scan (<see cref="Sessions.ScanActive"/>). The default
+    /// order groups by PROJECT — the project list's order first (passed in — ProjectList.Order), then the rest
+    /// alphabetically by name — and within a project by session TITLE, untitled cards last, session id breaking a
+    /// duplicate-name tie. A card the user dragged then sits right after its anchor (<see cref="CardStore.After"/>), or
+    /// at the head; one whose anchor is gone keeps its default place. NO status / urgency / recency term: a card moves
+    /// only on a drag, a rename or a first title resolve.
     /// </summary>
-    internal static List<AgentEvent> CardOrder(IEnumerable<AgentEvent> cards, Func<string, int> order) => cards
-        .OrderBy(e => CardStore.Position(CardKey(e)) ?? int.MaxValue)
-        .ThenBy(e => order(e.ProjectName))
-        .ThenBy(e => e.ProjectName, StringComparer.OrdinalIgnoreCase)
-        .ThenBy(e => string.IsNullOrWhiteSpace(e.Title))
-        .ThenBy(e => e.Title ?? "", StringComparer.OrdinalIgnoreCase)
-        .ThenBy(e => e.SessionId, StringComparer.Ordinal)
-        .ToList();
+    internal static List<AgentEvent> CardOrder(IEnumerable<AgentEvent> cards, Func<string, int> order)
+    {
+        var byDefault = cards
+            .OrderBy(e => order(e.ProjectName))
+            .ThenBy(e => e.ProjectName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(e => string.IsNullOrWhiteSpace(e.Title))
+            .ThenBy(e => e.Title ?? "", StringComparer.OrdinalIgnoreCase)
+            .ThenBy(e => e.SessionId, StringComparer.Ordinal)
+            .ToList();
+        var keys = new HashSet<string>(byDefault.Select(CardKey), StringComparer.Ordinal);
+        var hung = byDefault
+            .Select(e => (card: e, after: CardStore.After(CardKey(e))))
+            .Where(x => x.after == CardStore.Top || (x.after != null && keys.Contains(x.after)))
+            .ToList();
+        var followers = hung.ToLookup(x => x.after!, x => x.card, StringComparer.Ordinal);
+        var anchored = new HashSet<AgentEvent>(hung.Select(x => x.card));
+        var result = new List<AgentEvent>(byDefault.Count);
+        var placed = new HashSet<AgentEvent>();
+        void Emit(AgentEvent e)
+        {
+            if (placed.Add(e))
+            {
+                result.Add(e);
+                foreach (var f in followers[CardKey(e)]) Emit(f);
+            }
+        }
+        foreach (var f in followers[CardStore.Top]) Emit(f);
+        foreach (var e in byDefault.Where(e => !anchored.Contains(e))) Emit(e);
+        foreach (var e in byDefault) Emit(e);   // anchors that loop reach no head; never drop a live card
+        return result;
+    }
+
+    /// <summary>Move a card to <paramref name="at"/> in the list as shown — before the card there, or last — hanging
+    /// it on the card it lands after. The card below its old place and the card below its new one keep where they sit.
+    /// False when the drop leaves the order as it was, which saves nothing.</summary>
+    public bool MoveCard(AgentEvent card, int at)
+    {
+        var keys = Events.Select(CardKey).ToList();
+        var key = CardKey(card);
+        int from = keys.IndexOf(key);
+        bool moved = from >= 0 && at != from && at != from + 1;
+        if (moved)
+        {
+            var anchors = new Dictionary<string, string>(StringComparer.Ordinal);
+            string? After(string k) => anchors.TryGetValue(k, out var a) ? a : CardStore.After(k);
+            if (from + 1 < keys.Count && After(keys[from + 1]) == key)
+                anchors[keys[from + 1]] = from > 0 ? keys[from - 1] : CardStore.Top;
+            keys.RemoveAt(from);
+            int to = at > from ? at - 1 : at;
+            string above = to > 0 ? keys[to - 1] : CardStore.Top;
+            if (to < keys.Count && After(keys[to]) == above) anchors[keys[to]] = key;
+            anchors[key] = above;
+            CardStore.Anchor(anchors);
+            Resort();
+        }
+        return moved;
+    }
 
     /// <summary>Reorder by <see cref="CardOrder"/>, preserving card identity (Move, no rebuild). Also the call after
     /// patching a card's Title off-thread — a resolved or renamed title moves the card and may form a duplicate.</summary>

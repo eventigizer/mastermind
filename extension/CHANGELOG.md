@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3
+
+- A dragged card keeps its place right after the card it was dropped after, and every other card keeps the default
+  order — new and renamed sessions still land where they belong. Card orders saved by an earlier version reset once.
+- A card moves only when it is dragged somewhere new: a click that wobbles stays a click, and a drop back on its own
+  place changes nothing.
+
 ## 1.0.2
 
 - Works in Claude Code's new panel look as well as the old one, each window by the look it runs: switching to a

@@ -478,6 +478,7 @@ public partial class MainWindow : Window
     // the index among the session cards it would land at.
     private const string CardFormat = "Mastermind.Card";
     private const double EdgeScroll = 40;   // the band at the list's edges that scrolls it during a drag
+    private const double CardDragStart = 10;   // past a click's wobble, which the system's few pixels turn into a drag
     private AgentEvent _cardPressed;
     private Point _cardPress;
     private AgentEvent _cardDragged;
@@ -491,14 +492,18 @@ public partial class MainWindow : Window
         _cardPress = e.GetPosition(ListScroller);
     }
 
-    /// <summary>Past the system drag distance the armed card's drag starts; short of it the press stays a click, so the
-    /// title, chip and project name still navigate. The drag is modal: the dragged card dims until it ends.</summary>
+    /// <summary>A release ends the press, so a later drag that starts outside the list never picks this card up.</summary>
+    private void EventList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => _cardPressed = null;
+
+    /// <summary>Past the drag distance (<see cref="CardDragStart"/>, or the system's when larger) the armed card's drag
+    /// starts; short of it the press stays a click, so the title, chip and project name still navigate. The drag is
+    /// modal: the dragged card dims until it ends.</summary>
     private void EventList_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
         var at = e.GetPosition(ListScroller);
         if (_cardPressed != null && e.LeftButton == MouseButtonState.Pressed
-            && (Math.Abs(at.X - _cardPress.X) >= SystemParameters.MinimumHorizontalDragDistance
-                || Math.Abs(at.Y - _cardPress.Y) >= SystemParameters.MinimumVerticalDragDistance))
+            && (Math.Abs(at.X - _cardPress.X) >= Math.Max(CardDragStart, SystemParameters.MinimumHorizontalDragDistance)
+                || Math.Abs(at.Y - _cardPress.Y) >= Math.Max(CardDragStart, SystemParameters.MinimumVerticalDragDistance)))
         {
             _cardDragged = _cardPressed;
             _cardPressed = null;
@@ -604,23 +609,12 @@ public partial class MainWindow : Window
 
     private void List_DragLeave(object sender, System.Windows.DragEventArgs e) => DropBar.Visibility = Visibility.Collapsed;
 
-    /// <summary>The drop places every session card in the new order (<see cref="CardStore.Place"/>), so only the dragged
-    /// card moves, and resorts the list.</summary>
+    /// <summary>The drop hangs the dragged card on the card it lands after (<see cref="SessionStore.MoveCard"/>); every
+    /// other card keeps the default order, and a drop back on its own place changes nothing.</summary>
     private void List_Drop(object sender, System.Windows.DragEventArgs e)
     {
-        if (_cardDragged != null && _cardDropAt is int at)
-        {
-            var keys = _store.Events.Select(SessionStore.CardKey).ToList();
-            var key = SessionStore.CardKey(_cardDragged);
-            int from = keys.IndexOf(key);
-            if (from >= 0)
-            {
-                keys.RemoveAt(from);
-                keys.Insert(at > from ? at - 1 : at, key);
-                CardStore.Place(keys);
-                _store.Resort();
-            }
-        }
+        if (_cardDragged != null && _cardDropAt is int at && _store.MoveCard(_cardDragged, at))
+            _log.Add(LogKind.Info, $"order · moved {_cardDragged.DisplayTitle}");
         DropBar.Visibility = Visibility.Collapsed;
         e.Handled = true;
     }

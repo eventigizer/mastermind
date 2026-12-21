@@ -1,10 +1,10 @@
 namespace Mastermind;
 
 /// <summary>
-/// The user's per-card prefs — a <c>{card key: prefs}</c> map at <see cref="ClaudePaths.CardsJson"/>: the place in the
-/// order the user dragged the card to, and the glow colour picked from its menu. The key is
+/// The user's per-card prefs — a <c>{card key: prefs}</c> map at <see cref="ClaudePaths.CardsJson"/>: the card a
+/// dragged card sits right after, and the glow colour picked from its menu. The key is
 /// <see cref="SessionStore.CardKey"/> — the session id, a placeholder's project key. A pref survives a restart and goes
-/// when its session ends; a card never placed sorts after every placed one. Mirrors <see cref="AutoAllowStore"/>:
+/// when its session ends; a card never dragged keeps the default order. Mirrors <see cref="AutoAllowStore"/>:
 /// cached map, atomic save, an unreadable file read as empty.
 /// </summary>
 internal static class CardStore
@@ -12,9 +12,12 @@ internal static class CardStore
     /// <summary>One card's prefs. A null field is unset, and a card with none set leaves the file.</summary>
     internal sealed class Prefs
     {
-        public int? Order { get; set; }
+        public string? After { get; set; }  // the card key it sits right after, Top for the head
         public string? Glow { get; set; }   // a CardPalette name
     }
+
+    /// <summary>The anchor of a card dragged to the head of the list.</summary>
+    public const string Top = "";
 
     private static readonly object _lock = new();
     private static Dictionary<string, Prefs> _map;
@@ -22,8 +25,9 @@ internal static class CardStore
     private static Dictionary<string, Prefs> Map() =>
         _map ??= Json.Load<Dictionary<string, Prefs>>(ClaudePaths.CardsJson) ?? new Dictionary<string, Prefs>();
 
-    /// <summary>The card's placed position, or null when the user never placed it.</summary>
-    public static int? Position(string key) => Read(key, p => p.Order);
+    /// <summary>The card key this card sits right after (<see cref="Top"/> for the head), or null when the user never
+    /// dragged it.</summary>
+    public static string? After(string key) => Read(key, p => p.After);
 
     /// <summary>The card's glow — a palette name — or null when it has none.</summary>
     public static string? Glow(string key) => Read(key, p => p.Glow);
@@ -55,15 +59,27 @@ internal static class CardStore
         return p;
     }
 
-    /// <summary>Place every listed card at its index — a drop places the whole list, so only the dragged card
-    /// moves.</summary>
-    public static void Place(IReadOnlyList<string> keys)
+    /// <summary>Hang each card on its anchor, in one save — a drop moves one card and may re-hang its neighbours.</summary>
+    public static void Anchor(IReadOnlyDictionary<string, string> anchors)
     {
         lock (_lock)
         {
             var map = Map();
-            for (int i = 0; i < keys.Count; i++) Entry(map, keys[i]).Order = i;
+            foreach (var (key, after) in anchors) Entry(map, key).After = after;
             Save(map);
+        }
+    }
+
+    /// <summary>Hang the cards that sat right after <paramref name="key"/> on <paramref name="heir"/> — that card is
+    /// leaving the list, and they keep their place.</summary>
+    public static void Rehang(string key, string heir)
+    {
+        lock (_lock)
+        {
+            var map = Map();
+            var hung = map.Values.Where(p => p.After == key).ToList();
+            foreach (var p in hung) p.After = heir;
+            if (hung.Count > 0) Save(map);
         }
     }
 
@@ -77,13 +93,13 @@ internal static class CardStore
         }
     }
 
-    /// <summary>Drop every placed position — the tray's Reset card order; a glow stays.</summary>
+    /// <summary>Drop every anchor — the tray's Reset card order; a glow stays.</summary>
     public static void ClearOrder()
     {
         lock (_lock)
         {
             var map = Map();
-            foreach (var p in map.Values) p.Order = null;
+            foreach (var p in map.Values) p.After = null;
             Save(map);
         }
     }
@@ -105,7 +121,7 @@ internal static class CardStore
     // The file holds only what the user set: a card left with no pref leaves it.
     private static void Save(Dictionary<string, Prefs> map)
     {
-        foreach (var k in map.Where(kv => kv.Value.Order == null && kv.Value.Glow == null).Select(kv => kv.Key).ToList())
+        foreach (var k in map.Where(kv => kv.Value.After == null && kv.Value.Glow == null).Select(kv => kv.Key).ToList())
             map.Remove(k);
         Json.SaveAtomic(ClaudePaths.CardsJson, map);
     }

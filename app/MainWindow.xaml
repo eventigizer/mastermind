@@ -146,6 +146,7 @@
 
           <ItemsControl x:Name="EventList" PreviewMouseLeftButtonDown="EventList_PreviewMouseLeftButtonDown"
                         PreviewMouseMove="EventList_PreviewMouseMove"
+                        PreviewMouseLeftButtonUp="EventList_PreviewMouseLeftButtonUp"
                         PreviewMouseRightButtonUp="EventList_PreviewMouseRightButtonUp">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
