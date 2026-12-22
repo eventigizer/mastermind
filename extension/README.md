@@ -53,7 +53,9 @@ Also in the box:
   of its Claude panel once past a warning share, frees each with a click, and restarts a server in its error band on
   its own.
 - **The explorer item** opens a new Claude session with a prompt typed in, unsent, on the files you configure.
-- **Settings → Agent Mastermind** — the general settings, Handoffs and VS Code health. Mastermind asks before it
+- **Draft tags** draws the tags your plans open each list item with — `(bug)`, `[ask]` or whatever shape you set — as
+  coloured labels in the markdown preview, with your colours, while the file stays plain text.
+- **Settings → Agent Mastermind** — the general settings, Handoffs, VS Code health and Draft tags. Mastermind asks before it
   starts, and starts at login only if you say so on that machine.
 
 ## Requirements

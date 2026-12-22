@@ -961,6 +961,61 @@ function check(name, fn) {
   m4.close();
   exe.lifecycle = false;
 
+  // T — draft tags: the markdown preview's plugin draws a list item's leading tags as labels, off the settings.
+  const DRAFT_PATTERN = String.raw`(?<keep>\d+\.\d+(?:[a-z]\d*)? )\((?<round>[a-z]+(?:, [a-z]+)*)\)(?: \[(?<square>[a-z]+)\])?`;
+  const DRAFT = '- 0.12 (verify, first) [quiet] — the words (bug)\n  - a nested note (bug)\n- a line quoting (verify) mid-sentence\n\n0.14 (verify) not a list item\n';
+  const MarkdownIt = require('markdown-it');
+  const labels = (html) => html.split('class="mastermind-tag ').length - 1;
+  check('draft tags: the package contributes the preview plugin and its stylesheet', () => {
+    assert.strictEqual(PACKAGE.contributes['markdown.markdownItPlugins'], true);
+    assert.ok(PACKAGE.contributes['markdown.previewStyles'].every((css) => fs.existsSync(path.join(__dirname, css))));
+  });
+
+  reset();
+  const t0 = openWindow();
+  const untagged = new MarkdownIt();
+  const chained = (await t0.activation).extendMarkdownIt(untagged);
+  check('draft tags: activation exports the plugin, which hands the instance on, and with no pattern draws no label', () => {
+    assert.strictEqual(chained, untagged);
+    assert.strictEqual(labels(untagged.render(DRAFT)), 0);
+  });
+  t0.close();
+
+  reset();
+  settings['mastermind.draftTags.pattern'] = DRAFT_PATTERN;
+  settings['mastermind.draftTags.colors'] = { verify: { fill: '#0969da', text: '#ffffff' }, first: { fill: 'red;}', text: '#1f2328' } };
+  const t1 = openWindow();
+  const md = (await t1.activation).extendMarkdownIt(new MarkdownIt());
+  const drawn = md.render(DRAFT);
+  check("draft tags: only a list item's leading tags become labels, coloured from the settings, a bad colour outlined", () => {
+    assert.ok(
+      drawn.includes(
+        '<li>0.12 <span class="mastermind-tag mastermind-tag-round" style="--mastermind-fill:#0969da;--mastermind-ink:#ffffff">verify</span>' +
+          '<span class="mastermind-tag mastermind-tag-round" style="--mastermind-ink:#1f2328">first</span>' +
+          '<span class="mastermind-tag mastermind-tag-square">quiet</span> — the words (bug)'
+      ),
+      drawn
+    );
+    assert.strictEqual(labels(drawn), 3);
+    assert.ok(drawn.includes('<li>a nested note (bug)</li>') && drawn.includes('<li>a line quoting (verify) mid-sentence</li>'));
+    assert.ok(drawn.includes('<p>0.14 (verify) not a list item</p>'));
+  });
+
+  await t1.vscode.workspace.getConfiguration('mastermind.draftTags').update('colors', { quiet: { fill: '#24292f', text: '#ffffff' } });
+  const recoloured = md.render(DRAFT);
+  check('draft tags: a colour change redraws open previews and lands on the next render', () => {
+    assert.ok(t1.executed.some(([id]) => id === 'markdown.preview.refresh'));
+    assert.ok(recoloured.includes('<span class="mastermind-tag mastermind-tag-round">verify</span>'), recoloured);
+    assert.ok(recoloured.includes('<span class="mastermind-tag mastermind-tag-square" style="--mastermind-fill:#24292f;--mastermind-ink:#ffffff">quiet</span>'), recoloured);
+  });
+
+  await t1.vscode.workspace.getConfiguration('mastermind.draftTags').update('pattern', '(?<round>');
+  check('draft tags: a pattern that is no regular expression warns, naming the setting, and draws no label', () => {
+    assert.ok(t1.asked.some((text) => text.includes('mastermind.draftTags.pattern is not a regular expression')));
+    assert.strictEqual(labels(md.render(DRAFT)), 0);
+  });
+  t1.close();
+
   checks.forEach((line) => console.log(line));
   const failed = checks.filter((line) => line.startsWith('FAIL')).length;
   console.log(failed === 0 ? `PASS ${checks.length}/${checks.length}` : `FAILED ${failed} of ${checks.length}`);

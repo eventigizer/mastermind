@@ -1,0 +1,18 @@
+/* Draft tags in the markdown preview — the shapes; each tag's colours arrive inline from mastermind.draftTags.colors. */
+.mastermind-tag {
+  display: inline-block;
+  margin-right: 0.3em;
+  padding: 0 0.5em;
+  border: 1px solid var(--mastermind-fill, currentColor);
+  background: var(--mastermind-fill, transparent);
+  color: var(--mastermind-ink, inherit);
+  font-size: 0.85em;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.mastermind-tag-round {
+  border-radius: 1em;
+}
+.mastermind-tag-square {
+  border-radius: 0.2em;
+}

@@ -12,6 +12,7 @@ import { fileFolders } from './paths';
 import { wireProjects } from './projects';
 import { wirePromptItem } from './promptItem';
 import { importOnce, wireSettingsSends } from './settings';
+import { extendMarkdownIt, wireDraftTags } from './draftTags';
 import { wireWalkthrough } from './walkthrough';
 
 /** The only command the exe may run here — a `call` naming any other is refused, so a process that answers on the
@@ -36,7 +37,9 @@ function proxyEnv(): Record<string, string> {
  * claude-vscode.editor.open must be undefined, never null. */
 const rebuild = (arg: unknown): unknown => (arg !== null && typeof arg === 'object' && (arg as { $undefined?: unknown }).$undefined === true ? undefined : arg);
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+/** The exports are the markdown preview's plugin — VS Code's markdown extension awaits this activation before it reads
+ * them, so nothing here may wait on a person. */
+export async function activate(context: vscode.ExtensionContext): Promise<{ extendMarkdownIt: typeof extendMarkdownIt }> {
   // The import runs before anything can send: a send first would put VS Code's defaults over the config file's flags.
   await importOnce(context);
   const client = new Client(() => ({
@@ -56,6 +59,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   wireHandoffs(context, client);
   wireProjects(context, client);
   wirePromptItem(context);
+  wireDraftTags(context);
   wireWalkthrough(context);
   const showOrStart = (): unknown => (client.isOpen ? client.send({ type: 'show' }) : startExe(context, client));
   context.subscriptions.push(
@@ -67,6 +71,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   client.start();
   void updateIfNewer(context, client);
   void askIfDown(context, client);
+  return { extendMarkdownIt };
 }
 
 /** A call message run through CALLABLE: undefined once the command ran, else why it did not. */
