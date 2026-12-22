@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -115,19 +114,10 @@ internal static class HealthReader
         (long Mb, string Error) result;
         try
         {
-            var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true };
-            psi.ArgumentList.Add("-p");
-            psi.ArgumentList.Add("Math.round(require('v8').getHeapStatistics().heap_size_limit / 1048576)");
-            psi.Environment["ELECTRON_RUN_AS_NODE"] = "1";
-            using var p = Process.Start(psi);
-            // The bound sits on the read itself, as EventHub's netsh read does: a hung exe never holds the health tick.
-            var read = p.StandardOutput.ReadToEndAsync();
-            if (!read.Wait(10000))
-            {
-                try { p.Kill(); } catch { }
-                throw new TimeoutException("no answer in 10 s");
-            }
-            string text = read.Result.Trim();
+            // Bounded, so a hung exe never holds the health tick.
+            string text = Platform.Processes.RunHidden(exe,
+                new[] { "-p", "Math.round(require('v8').getHeapStatistics().heap_size_limit / 1048576)" },
+                new Dictionary<string, string> { ["ELECTRON_RUN_AS_NODE"] = "1" }, TimeSpan.FromSeconds(10)).Trim();
             if (!long.TryParse(text, out var mb) || mb <= 0) throw new FormatException($"it printed \"{text}\"");
             result = (mb, null);
         }

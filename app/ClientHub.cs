@@ -39,6 +39,8 @@ namespace Mastermind;
 /// restart, answered by <c>reply {id, ok, busy, why}</c>. Out: <c>health {servers: [{kind, pid, mb, limitMb}], panel:
 /// {state, mb, limitMb, error}, busy, why, error}</c> — every 8 s to each window with health on, the panel's state off,
 /// none, ok, stale or error, only when it differs from what that window was last sent.
+/// Out: <c>usage {available, limits: [{kind, percent, severity, resetsAt, model}], readAt}</c> — the plan's usage
+/// (<see cref="UsageReader"/>), each active row as the server graded it, on hello and at each new reading.
 /// Each socket receives on its own task — the listener takes one request at a time — and sends through its own queue,
 /// so messages leave in the order they were made; every inbound message is handled on the UI thread.
 /// </summary>

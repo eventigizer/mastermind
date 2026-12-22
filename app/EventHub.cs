@@ -60,21 +60,14 @@ internal sealed class EventHub : IDisposable
         return BindFailure.Busy;
     }
 
-    // A Windows call outside the platform seam (Platform.cs): it runs only after a failed bind, and the Avalonia phase
-    // moves it with the rest.
     private static List<(int Lo, int Hi)> ExcludedRanges()
     {
         var ranges = new List<(int Lo, int Hi)>();
         try
         {
-            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-                "netsh", "int ipv4 show excludedportrange protocol=tcp")
-                { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true });
-            // A plain ReadToEnd waits as long as netsh keeps its output open, so the 3 s bound sits on the read itself:
-            // a hung netsh never holds startup, which runs this on the UI thread.
-            var read = p.StandardOutput.ReadToEndAsync();
-            if (!read.Wait(3000)) { try { p.Kill(); } catch { } return ranges; }
-            var text = read.Result;
+            // Bounded, so a hung netsh never holds startup, which runs this on the UI thread.
+            var text = Platform.Processes.RunHidden("netsh", new[] { "int", "ipv4", "show", "excludedportrange", "protocol=tcp" },
+                                                   null, TimeSpan.FromSeconds(3));
             foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
                          text, @"^\s*(\d+)\s+(\d+)", System.Text.RegularExpressions.RegexOptions.Multiline))
                 ranges.Add((int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)));

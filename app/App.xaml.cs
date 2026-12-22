@@ -617,8 +617,8 @@ public partial class App : System.Windows.Application
     }
 
     /// <summary>Open a file Mastermind reads for editing — with the editor's CLI — a connected window's own full path,
-    /// else config's editor.cli found on PATH — which reuses the last-focused editor window and opens the file as a tab there; it is a <c>.cmd</c> file
-    /// (code.cmd), which only cmd.exe runs. Else the system's default app for the file's type. prompts.json hot-reloads
+    /// else config's editor.cli found on PATH — which reuses the last-focused editor window and opens the file as a tab there.
+    /// Else the system's default app for the file's type. prompts.json hot-reloads
     /// via <see cref="PromptPresets"/>' watcher; the health check is read at each open.</summary>
     private static void OpenInEditor(string path)
     {
@@ -626,11 +626,8 @@ public partial class App : System.Windows.Application
         {
             var named = EditorIdentities.Cli();
             var cli = System.IO.Path.IsPathRooted(named) && System.IO.File.Exists(named) ? named : FindOnPath(named);
-            var psi = cli != null
-                ? new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/d /s /c \"\"{cli}\" \"{path}\"\"")
-                    { UseShellExecute = false, CreateNoWindow = true }
-                : new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true };
-            System.Diagnostics.Process.Start(psi);
+            if (cli != null) Platform.Processes.OpenWithCli(cli, path);
+            else Platform.Processes.ShellOpen(path);
         }
         catch (Exception ex) { Diag.Warn("OpenInEditor", ex); }
     }
@@ -836,8 +833,7 @@ public partial class App : System.Windows.Application
                    + (_win != null && !_win.IsVisible ? " --hidden" : "");
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, args)
-                { UseShellExecute = false });
+            Platform.Processes.Launch(Environment.ProcessPath!, args);
         }
         catch (Exception ex)
         {

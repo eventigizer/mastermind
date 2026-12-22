@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 
 namespace Mastermind;
@@ -26,10 +25,9 @@ internal static class Uninstall
     private static void StopInstalled()
     {
         var installed = Path.Combine(Config.AppDir, "app", "Mastermind.exe");
-        foreach (var p in Process.GetProcessesByName("Mastermind"))
-            using (p)
-                if (p.Id != Environment.ProcessId
-                    && string.Equals(Platform.Processes.ImagePath(p.Id), installed, StringComparison.OrdinalIgnoreCase))
-                    try { p.Kill(); p.WaitForExit(5000); } catch { }
+        foreach (int pid in Platform.Processes.LivePids("Mastermind"))
+            if (pid != Environment.ProcessId
+                && string.Equals(Platform.Processes.ImagePath(pid), installed, StringComparison.OrdinalIgnoreCase))
+                try { Platform.Processes.KillAndWait(pid, TimeSpan.FromSeconds(5)); } catch { }
     }
 }

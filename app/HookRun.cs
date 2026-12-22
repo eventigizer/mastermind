@@ -34,16 +34,5 @@ internal static class HookRun
 
     /// <summary>The claude.exe that ran this hook — the nearest one above this process, off one process snapshot — or
     /// 0.</summary>
-    private static int AskingClaude()
-    {
-        var table = Proc.Table().ToDictionary(t => t.Pid);
-        int pid = Environment.ProcessId;
-        for (int hops = 0; hops < 8 && table.TryGetValue(pid, out var self); hops++)
-        {
-            pid = self.Parent;
-            if (table.TryGetValue(pid, out var up) && string.Equals(up.Exe, "claude.exe", StringComparison.OrdinalIgnoreCase))
-                return pid;
-        }
-        return 0;
-    }
+    private static int AskingClaude() => Platform.Processes.AncestorNamed(Environment.ProcessId, "claude.exe", 8);
 }

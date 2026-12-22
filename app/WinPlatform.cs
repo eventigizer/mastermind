@@ -435,6 +435,51 @@ internal sealed class WinProcesses : IProcesses
         Process.Start(new ProcessStartInfo("cmd.exe", "/d /s /c \"ping -n 3 127.0.0.1 >nul & "
             + string.Join(" & ", Array.ConvertAll(folders, f => $"rmdir /s /q \"{f}\"")) + "\"")
         { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() })?.Dispose();
+
+    public string RunHidden(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, TimeSpan timeout)
+    {
+        var start = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true };
+        foreach (var a in args) start.ArgumentList.Add(a);
+        if (env != null)
+            foreach (var (key, value) in env) start.Environment[key] = value;
+        using var p = Process.Start(start);
+        var read = p.StandardOutput.ReadToEndAsync();
+        if (!read.Wait(timeout))
+        {
+            try { p.Kill(); } catch { }
+            throw new TimeoutException($"no answer in {timeout.TotalSeconds:0} s");
+        }
+        return read.Result;
+    }
+
+    public void Launch(string exe, string args) =>
+        Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false })?.Dispose();
+
+    // An editor's launcher is a .cmd file (code.cmd), which only cmd.exe runs.
+    public void OpenWithCli(string cli, string path) =>
+        Process.Start(new ProcessStartInfo("cmd.exe", $"/d /s /c \"\"{cli}\" \"{path}\"\"")
+            { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
+
+    public void ShellOpen(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+
+    public void KillAndWait(int pid, TimeSpan wait)
+    {
+        using var p = Process.GetProcessById(pid);
+        p.Kill();
+        p.WaitForExit(wait);
+    }
+
+    public int AncestorNamed(int pid, string exe, int maxHops)
+    {
+        var table = Proc.Table().ToDictionary(t => t.Pid);
+        for (int hops = 0; hops < maxHops && table.TryGetValue(pid, out var self); hops++)
+        {
+            pid = self.Parent;
+            if (table.TryGetValue(pid, out var up) && string.Equals(up.Exe, exe, StringComparison.OrdinalIgnoreCase))
+                return pid;
+        }
+        return 0;
+    }
 }
 
 internal sealed class WinEfficiencyMode : IEfficiencyMode

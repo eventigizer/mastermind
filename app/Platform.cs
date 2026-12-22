@@ -88,6 +88,30 @@ internal interface IProcesses
     /// <summary>Delete these folders once this process has exited — a running exe's own folder cannot go while it
     /// runs. Fire and forget: a folder that will not go stays.</summary>
     void DeleteAfterExit(params string[] folders);
+
+    /// <summary>Run <paramref name="exe"/> hidden with these arguments, plus these environment variables when given, and
+    /// return its whole stdout. The bound sits on the read itself, so a process holding its output open never holds the
+    /// caller: past <paramref name="timeout"/> it is killed and a TimeoutException names the bound. Throws when it
+    /// cannot start.</summary>
+    string RunHidden(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, TimeSpan timeout);
+
+    /// <summary>Start <paramref name="exe"/> with this command line and return at once. Throws when it cannot start.</summary>
+    void Launch(string exe, string args);
+
+    /// <summary>Open <paramref name="path"/> through an editor's command-line launcher, hidden. Throws when it cannot
+    /// start.</summary>
+    void OpenWithCli(string cli, string path);
+
+    /// <summary>Open <paramref name="path"/> in the system's default app for its type. Throws when it cannot start.</summary>
+    void ShellOpen(string path);
+
+    /// <summary>Kill the process and wait up to <paramref name="wait"/> for it to end. Throws when it cannot be
+    /// killed.</summary>
+    void KillAndWait(int pid, TimeSpan wait);
+
+    /// <summary>The nearest process with this image name above <paramref name="pid"/>, at most
+    /// <paramref name="maxHops"/> parents up, off one snapshot; 0 when none. Throws when the snapshot fails.</summary>
+    int AncestorNamed(int pid, string exe, int maxHops);
 }
 
 internal interface IEfficiencyMode { Efficiency.Result Release(string image); }
