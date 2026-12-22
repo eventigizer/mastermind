@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.5
+
+- Draft tags: the tags a list item opens with — `(bug)`, `[ask]`, or any shape you describe — show as coloured labels
+  in the markdown preview, each in the colours you set, while the file stays plain text. Set the line's shape in
+  Draft Tags: Pattern and each tag's colours in Draft Tags: Colors; both are empty by default, which draws nothing.
+
 ## 1.0.4
 
 - Your plan's usage sits beside the badge: the limit closest to full — a clock for the 5-hour window, a calendar for a
