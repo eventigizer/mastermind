@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.6
+
+- Your plan's usage stays beside the badge. It used to vanish for up to five minutes at a time and come back,
+  mostly while sessions were busy, because Claude Code sometimes answers without the list of limits; Mastermind now
+  keeps the last reading until the next full answer.
+- The activity log's usage lines say when the reading was made, and note each answer that came without its limits.
+- The Claude health check explains antivirus load that comes from program starts, which a folder exclusion never eases.
+
 ## 1.0.5
 
 - Draft tags: the tags a list item opens with — `(bug)`, `[ask]`, or any shape you describe — show as coloured labels

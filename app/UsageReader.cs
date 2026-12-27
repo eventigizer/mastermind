@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows.Threading;
@@ -13,7 +14,8 @@ namespace Mastermind;
 internal sealed class UsageReader
 {
     private static readonly TimeSpan Every = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan Soonest = TimeSpan.FromMinutes(1);
+    // Past the engine's own snapshot, which it repeats for about two minutes — a sooner read brings nothing new.
+    private static readonly TimeSpan Soonest = TimeSpan.FromSeconds(150);
     private static readonly TimeSpan Answer = TimeSpan.FromSeconds(20);
     private static readonly string[] Args = { "--output-format", "stream-json", "--verbose", "--input-format", "stream-json" };
     private static readonly string[] Ask =
@@ -44,7 +46,7 @@ internal sealed class UsageReader
         Read();
     }
 
-    /// <summary>A turn ended: read again unless the last reading is under a minute old.</summary>
+    /// <summary>A turn ended: read again unless the last reading is younger than <see cref="Soonest"/>.</summary>
     public void Nudge()
     {
         if (DateTime.UtcNow - _lastRead >= Soonest) Read();
@@ -64,9 +66,20 @@ internal sealed class UsageReader
                 {
                     Directory.CreateDirectory(Folder);
                     var line = await Task.Run(() => Platform.Processes.AskLines(engine, Folder, Args, Ask, IsAnswer, Answer));
-                    var message = line == null ? null : Message(line, DateTime.Now);
-                    if (message != null) _published(message);
-                    Note(message == null ? "usage · no reading from the engine" : Summary(message));
+                    var usage = line != null && JsonNode.Parse(line)?["response"] is JsonObject outer && Json.Str(outer["subtype"]) == "success"
+                        ? outer["response"] as JsonObject
+                        : null;
+                    // The engine repeats an aged snapshot without its limits list, which says nothing about them — an empty list does.
+                    var repeat = Json.True(usage?["rate_limits_available"]) && usage["rate_limits"] is JsonObject rates && rates["limits"] is not JsonArray;
+                    if (repeat) _log(LogKind.Drop, "usage · skipped a repeat without its limits, last reading kept" + Snapshot(usage));
+                    else
+                    {
+                        var message = usage == null ? null : Message(usage, DateTime.Now);
+                        if (message != null) _published(message);
+                        Note(message == null ? "usage · no reading from the engine" : Summary(message), Snapshot(usage));
+                    }
+                    // Counted from this reading: a tick soon after a turn's reading would meet the same snapshot.
+                    _timer.Interval = repeat ? Soonest : Every;
                 }
             }
             catch (Exception ex)
@@ -88,15 +101,22 @@ internal sealed class UsageReader
     private static bool IsAnswer(string line) =>
         line.Contains("\"control_response\"", StringComparison.Ordinal) && line.Contains("\"request_id\":\"usage\"", StringComparison.Ordinal);
 
-    // Logged only when it reads differently, so a steady plan adds no line every few minutes.
-    private void Note(string line)
+    // Logged only when it reads differently, so a steady plan adds no line every few minutes; the snapshot's time is
+    // no difference.
+    private void Note(string line, string snapshot = "")
     {
         if (line != _lastNote)
         {
             _lastNote = line;
-            _log(LogKind.Info, line);
+            _log(LogKind.Info, line + snapshot);
         }
     }
+
+    // When the server made the snapshot, for the log: the line's own time less this is the snapshot's age.
+    private static string Snapshot(JsonObject usage) =>
+        DateTimeOffset.TryParse(Json.Str(usage?["rate_limits"]?["seven_day_breakdown"]?["as_of"]), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+            ? " · snapshot " + at.LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
+            : "";
 
     private static string Summary(JsonObject message) =>
         message["limits"] is JsonArray limits && limits.Count > 0
@@ -104,32 +124,26 @@ internal sealed class UsageReader
             : Json.True(message["available"]) ? "usage · no active limit" : "usage · the plan reports no limits";
 
     /// <summary>The shell's <c>usage</c> message off the engine's answer: whether the plan reports limits, and each active
-    /// row as the server graded it — never graded here. Null when the answer is not a success.</summary>
-    internal static JsonObject Message(string line, DateTime readAt)
+    /// row as the server graded it — never graded here.</summary>
+    internal static JsonObject Message(JsonObject usage, DateTime readAt)
     {
-        JsonObject message = null;
-        if (JsonNode.Parse(line)?["response"] is JsonObject outer && Json.Str(outer["subtype"]) == "success"
-            && outer["response"] is JsonObject usage)
+        var limits = new JsonArray();
+        if (usage["rate_limits"]?["limits"] is JsonArray rows)
+            foreach (var row in rows.OfType<JsonObject>().Where(r => Json.True(r["is_active"])))
+                limits.Add(new JsonObject
+                {
+                    ["kind"] = Json.Str(row["kind"]),
+                    ["percent"] = Json.Int(row["percent"]),
+                    ["severity"] = Json.Str(row["severity"]),
+                    ["resetsAt"] = Json.Str(row["resets_at"]),
+                    ["model"] = Json.Str(row["scope"]?["model"]?["display_name"]),
+                });
+        return new JsonObject
         {
-            var limits = new JsonArray();
-            if (usage["rate_limits"]?["limits"] is JsonArray rows)
-                foreach (var row in rows.OfType<JsonObject>().Where(r => Json.True(r["is_active"])))
-                    limits.Add(new JsonObject
-                    {
-                        ["kind"] = Json.Str(row["kind"]),
-                        ["percent"] = Json.Int(row["percent"]),
-                        ["severity"] = Json.Str(row["severity"]),
-                        ["resetsAt"] = Json.Str(row["resets_at"]),
-                        ["model"] = Json.Str(row["scope"]?["model"]?["display_name"]),
-                    });
-            message = new JsonObject
-            {
-                ["type"] = "usage",
-                ["available"] = Json.True(usage["rate_limits_available"]) && usage["rate_limits"] is JsonObject,
-                ["limits"] = limits,
-                ["readAt"] = readAt.ToString("HH:mm"),
-            };
-        }
-        return message;
+            ["type"] = "usage",
+            ["available"] = Json.True(usage["rate_limits_available"]) && usage["rate_limits"] is JsonObject,
+            ["limits"] = limits,
+            ["readAt"] = readAt.ToString("HH:mm"),
+        };
     }
 }
