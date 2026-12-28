@@ -176,8 +176,9 @@ return new Promise(res=>{let n=0;const iv=setInterval(()=>{
     setTimeout(()=>{submit(inp);
       // The new session self-assigns its id within ~1.65s of mounting; poll activeSid() until it lands so the
       // owner map records the REAL id (not the transient null). Bounded — resolve sent regardless after the cap.
+      // `before` can read again here: recorded, it owns the file under a session that has ended, an ORPHAN row.
       let m=0;const iv2=setInterval(()=>{m++;const nsid=activeSid();
-        if(nsid){clearInterval(iv2);res({match:true,sent:true,sid:nsid});}
+        if(nsid&&nsid!==before){clearInterval(iv2);res({match:true,sent:true,sid:nsid});}
         else if(m>16){clearInterval(iv2);res({match:true,sent:true,sid:null});}
       },120);},140);
     return;}
